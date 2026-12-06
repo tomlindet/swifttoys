@@ -1,16 +1,12 @@
 import AppKit
 import Foundation
 import HotKey
-import ServiceManagement
 
 @MainActor
-public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
-    private var statusItem: NSStatusItem?
-    private var captureMenuItem: NSMenuItem?
-    private var closePinnedMenuItem: NSMenuItem?
-    private var launchAtLoginMenuItem: NSMenuItem?
+public final class ScreenshotTool {
+    public var onRequestReloadConfig: (() -> ScreenshotConfig)?
 
-    private var config: AppConfig = .default
+    private var config: ScreenshotConfig
     private var hotKey: HotKey?
     private let capturer = ScreenCapturer()
 
@@ -19,167 +15,36 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private var previousApp: NSRunningApplication?
     private var isCapturing = false
 
-    public func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-        config = AppConfig.loadOrCreate()
-        setupStatusBar()
+    public var shortcutDisplayString: String {
+        config.shortcut.displayString
+    }
+
+    public var pinnedCount: Int {
+        pinnedWindows.count
+    }
+
+    public init(config: ScreenshotConfig) {
+        self.config = config
+    }
+
+    public func start() {
         registerHotKey()
-
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self,
-            selector: #selector(activeSpaceDidChange),
-            name: NSWorkspace.activeSpaceDidChangeNotification,
-            object: nil
-        )
     }
 
-    @objc private func activeSpaceDidChange() {
-        guard overlayWindow != nil else { return }
-        closeOverlay(restorePreviousApp: false)
-    }
-
-    // MARK: - Status Bar Menu
-
-    private func setupStatusBar() {
-        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = item.button {
-            let image = NSImage(systemSymbolName: "camera.viewfinder", accessibilityDescription: "Screenshot")
-            image?.isTemplate = true
-            button.image = image
-            button.toolTip = "Screenshot (\(config.shortcut.displayString))"
-        }
-
-        let menu = NSMenu()
-        menu.delegate = self
-
-        let captureItem = NSMenuItem(
-            title: "Capture (\(config.shortcut.displayString))",
-            action: #selector(captureFromMenu),
-            keyEquivalent: ""
-        )
-        captureItem.target = self
-        menu.addItem(captureItem)
-        self.captureMenuItem = captureItem
-
-        let closePinnedItem = NSMenuItem(
-            title: "Close All Pinned",
-            action: #selector(closeAllPinnedWindows),
-            keyEquivalent: ""
-        )
-        closePinnedItem.target = self
-        closePinnedItem.isHidden = true
-        menu.addItem(closePinnedItem)
-        self.closePinnedMenuItem = closePinnedItem
-
-        menu.addItem(.separator())
-
-        let loginItem = NSMenuItem(
-            title: "Launch at Login",
-            action: #selector(toggleLaunchAtLogin),
-            keyEquivalent: ""
-        )
-        loginItem.target = self
-        menu.addItem(loginItem)
-        self.launchAtLoginMenuItem = loginItem
-
-        let openConfigItem = NSMenuItem(
-            title: "Open Config…",
-            action: #selector(openConfigFile),
-            keyEquivalent: ""
-        )
-        openConfigItem.target = self
-        menu.addItem(openConfigItem)
-
-        let reloadConfigItem = NSMenuItem(
-            title: "Reload Config",
-            action: #selector(reloadConfig),
-            keyEquivalent: ""
-        )
-        reloadConfigItem.target = self
-        menu.addItem(reloadConfigItem)
-
-        menu.addItem(.separator())
-
-        let quitItem = NSMenuItem(
-            title: "Quit Screenshot",
-            action: #selector(quitApp),
-            keyEquivalent: "q"
-        )
-        quitItem.target = self
-        menu.addItem(quitItem)
-
-        item.menu = menu
-        self.statusItem = item
-    }
-
-    public func menuWillOpen(_ menu: NSMenu) {
-        let enabled = SMAppService.mainApp.status == .enabled
-        launchAtLoginMenuItem?.state = enabled ? .on : .off
-        captureMenuItem?.title = "Capture (\(config.shortcut.displayString))"
-        closePinnedMenuItem?.isHidden = pinnedWindows.isEmpty
-        if !pinnedWindows.isEmpty {
-            closePinnedMenuItem?.title = pinnedWindows.count == 1
-                ? "Close Pinned Screenshot"
-                : "Close All Pinned (\(pinnedWindows.count))"
-        }
-    }
-
-    // MARK: - Hotkey & Config
-
-    private func registerHotKey() {
-        hotKey = nil
-        let key = config.shortcut.hotKey
-        let modifiers = config.shortcut.modifierFlags
-        let hk = HotKey(key: key, modifiers: modifiers)
-        hk.keyDownHandler = { [weak self] in
-            Task { @MainActor in
-                self?.triggerCapture()
-            }
-        }
-        hotKey = hk
-        statusItem?.button?.toolTip = "Screenshot (\(config.shortcut.displayString))"
-        captureMenuItem?.title = "Capture (\(config.shortcut.displayString))"
-    }
-
-    @objc private func reloadConfig() {
-        let updated = AppConfig.loadOrCreate()
-        let shortcutChanged = updated.shortcut != config.shortcut
-        config = updated
+    public func updateConfig(_ newConfig: ScreenshotConfig) {
+        let shortcutChanged = newConfig.shortcut != config.shortcut
+        config = newConfig
         if shortcutChanged {
             registerHotKey()
         }
     }
 
-    @objc private func openConfigFile() {
-        let url = AppConfig.defaultConfigURL
-        if !FileManager.default.fileExists(atPath: url.path) {
-            try? AppConfig.save(config, to: url)
-        }
-        NSWorkspace.shared.open(url)
+    public func handleActiveSpaceDidChange() {
+        guard overlayWindow != nil else { return }
+        closeOverlay(restorePreviousApp: false)
     }
 
-    @objc private func toggleLaunchAtLogin() {
-        do {
-            if SMAppService.mainApp.status == .enabled {
-                try SMAppService.mainApp.unregister()
-            } else {
-                try SMAppService.mainApp.register()
-            }
-        } catch {
-            showAlert(
-                title: "Launch at Login",
-                message: "Could not update Launch at Login setting: \(error.localizedDescription)\nMake sure Screenshot.app is installed in /Applications."
-            )
-        }
-    }
-
-    @objc private func captureFromMenu() {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
-            self?.triggerCapture()
-        }
-    }
-
-    @objc private func closeAllPinnedWindows() {
+    public func closeAllPinnedWindows() {
         let current = Array(pinnedWindows)
         for window in current {
             window.dismiss()
@@ -187,8 +52,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         pinnedWindows.removeAll()
     }
 
-    @objc private func quitApp() {
-        NSApp.terminate(nil)
+    // MARK: - Hotkey
+
+    private func registerHotKey() {
+        hotKey = nil
+        let hk = HotKey(key: config.shortcut.hotKey, modifiers: config.shortcut.modifierFlags)
+        hk.keyDownHandler = { [weak self] in
+            Task { @MainActor in
+                self?.triggerCapture()
+            }
+        }
+        hotKey = hk
     }
 
     // MARK: - Capture & Overlay Lifecycle
@@ -202,7 +76,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
 
         isCapturing = true
-        reloadConfig()
+        if let fresh = onRequestReloadConfig?() {
+            updateConfig(fresh)
+        }
 
         let frontmost = NSWorkspace.shared.frontmostApplication
         if frontmost?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
@@ -340,7 +216,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         overlayView: OverlayView?
     ) {
         do {
-            // Render cropped area (including any redactions) before running Vision OCR
             let cropped = try ImageExporter.render(
                 capturedScreen: captured,
                 selectionRect: rect,
@@ -384,7 +259,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Screen Recording Permission Required"
-        alert.informativeText = "Enable Screenshot in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Screenshot."
+        alert.informativeText = "Enable PowerToys in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen PowerToys."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
 
@@ -402,15 +277,5 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
         alert.runModal()
-    }
-}
-
-public enum ScreenshotApp {
-    @MainActor
-    public static func run() {
-        let app = NSApplication.shared
-        let delegate = AppDelegate()
-        app.delegate = delegate
-        app.run()
     }
 }

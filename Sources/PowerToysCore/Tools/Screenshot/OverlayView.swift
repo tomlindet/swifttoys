@@ -31,7 +31,7 @@ public final class OverlayView: NSView, NSTextViewDelegate {
     }
 
     public let capturedScreen: CapturedScreen
-    public let config: AppConfig
+    public let config: ScreenshotConfig
 
     public var onRequestClose: (() -> Void)?
     public var onRequestSave: ((CGRect, [Annotation]) -> Void)?
@@ -82,7 +82,7 @@ public final class OverlayView: NSView, NSTextViewDelegate {
         SourceBackdrop(image: capturedScreen.image, displayPointSize: capturedScreen.frame.size)
     }
 
-    public init(capturedScreen: CapturedScreen, config: AppConfig) {
+    public init(capturedScreen: CapturedScreen, config: ScreenshotConfig) {
         self.capturedScreen = capturedScreen
         self.config = config
         self.activeColorName = config.defaultColor

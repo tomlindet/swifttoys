@@ -111,7 +111,7 @@ public enum ImageExporter {
 
     public static func saveToDisk(
         cgImage: CGImage,
-        config: AppConfig,
+        config: ScreenshotConfig,
         date: Date = Date()
     ) throws -> URL {
         let data = try pngData(from: cgImage)

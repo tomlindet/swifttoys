@@ -124,7 +124,7 @@ public final class ToolbarView: NSGlassEffectView {
         NSSize(width: computedWidth, height: barHeight)
     }
 
-    public init(config: AppConfig, selectedColor: AnnotationColorName) {
+    public init(config: ScreenshotConfig, selectedColor: AnnotationColorName) {
         self.selectedColor = selectedColor
         super.init(frame: NSRect(x: 0, y: 0, width: 300, height: 40))
 
@@ -149,7 +149,7 @@ public final class ToolbarView: NSGlassEffectView {
 
     public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    private func setupButtons(config: AppConfig) {
+    private func setupButtons(config: ScreenshotConfig) {
         let paddingX: CGFloat = 8
         let toolSpacing: CGFloat = 4
         let colorSpacing: CGFloat = 4

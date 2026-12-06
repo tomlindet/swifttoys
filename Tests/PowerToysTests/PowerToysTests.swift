@@ -3,14 +3,14 @@ import CoreGraphics
 import Foundation
 import HotKey
 import XCTest
-@testable import ScreenshotCore
+@testable import PowerToysCore
 
-final class ScreenshotTests: XCTestCase {
+final class PowerToysTests: XCTestCase {
 
     // MARK: - Config Tests
 
     func testConfigDefaultsAndAZERTYKeyMapping() {
-        let cfg = AppConfig.default
+        let cfg = PowerToysConfig.default.screenshot
         XCTAssertEqual(cfg.shortcut.hotKey, .seven)
         XCTAssertEqual(cfg.shortcut.modifierFlags, [.command, .shift])
         XCTAssertEqual(cfg.defaultColor, .red)
@@ -28,28 +28,46 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertEqual(frenchShortcut.modifierFlags, [.command, .shift])
     }
 
-    func testConfigRoundTripAndPartialDecoding() throws {
+    func testConfigRoundTripPartialDecodingAndLegacyMigration() throws {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let configURL = tempDir.appendingPathComponent("config.json")
-        let loadedDefault = AppConfig.loadOrCreate(at: configURL)
+        let configURL = tempDir.appendingPathComponent("powertoys/config.json")
+        let loadedDefault = PowerToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
         XCTAssertEqual(loadedDefault, .default)
         XCTAssertTrue(FileManager.default.fileExists(atPath: configURL.path))
 
         // Partial JSON should preserve defaults for omitted fields
         let partialJSON = """
         {
-          "fontSize": 18,
-          "defaultColor": "blue"
+          "screenshot": {
+            "fontSize": 18,
+            "defaultColor": "blue"
+          }
         }
         """
         try partialJSON.data(using: .utf8)!.write(to: configURL)
-        let partial = AppConfig.loadOrCreate(at: configURL)
-        XCTAssertEqual(partial.fontSize, 18)
-        XCTAssertEqual(partial.defaultColor, .blue)
-        XCTAssertEqual(partial.fontName, "Arial")
-        XCTAssertEqual(partial.shortcut, .default)
+        let partial = PowerToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
+        XCTAssertEqual(partial.screenshot.fontSize, 18)
+        XCTAssertEqual(partial.screenshot.defaultColor, .blue)
+        XCTAssertEqual(partial.screenshot.fontName, "Arial")
+        XCTAssertEqual(partial.screenshot.shortcut, .default)
+
+        // Legacy screenshot/config.json auto-migrates on first PowerToys launch
+        let legacyURL = tempDir.appendingPathComponent("legacy/config.json")
+        let migratedURL = tempDir.appendingPathComponent("migrated/config.json")
+        try FileManager.default.createDirectory(at: legacyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try """
+        {
+          "fontName": "Menlo",
+          "fontSize": 14
+        }
+        """.data(using: .utf8)!.write(to: legacyURL)
+
+        let migrated = PowerToysConfig.loadOrCreate(at: migratedURL, legacyURL: legacyURL)
+        XCTAssertEqual(migrated.screenshot.fontName, "Menlo")
+        XCTAssertEqual(migrated.screenshot.fontSize, 14)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: migratedURL.path))
     }
 
     func testHexColorParsing() {
@@ -180,7 +198,7 @@ final class ScreenshotTests: XCTestCase {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        var testConfig = AppConfig.default
+        var testConfig = ScreenshotConfig.default
         testConfig.saveDirectory = tempDir.path
 
         let fixedDate = Date(timeIntervalSince1970: 1_700_000_000)

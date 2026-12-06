@@ -23,7 +23,7 @@ public enum CaptureError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .permissionDenied:
-            return "Screen Recording permission is required. Enable Screenshot in System Settings → Privacy & Security → Screen & System Audio Recording, then relaunch."
+            return "Screen Recording permission is required. Enable PowerToys in System Settings → Privacy & Security → Screen & System Audio Recording, then relaunch."
         case .noDisplayFound:
             return "Could not locate the active display to capture."
         case .captureFailed(let underlying):

@@ -55,12 +55,12 @@ private final class PinnedImageView: NSView {
 public final class PinnedWindow: NSPanel {
     private let pinnedImage: CGImage
     private let basePointSize: NSSize
-    private let config: AppConfig
+    private let config: ScreenshotConfig
     private var currentScale: CGFloat = 1.0
 
     public var onClosed: ((PinnedWindow) -> Void)?
 
-    public init(image: CGImage, screenFrame: NSRect, selectionRect: CGRect, config: AppConfig) {
+    public init(image: CGImage, screenFrame: NSRect, selectionRect: CGRect, config: ScreenshotConfig) {
         self.pinnedImage = image
         self.basePointSize = selectionRect.size
         self.config = config

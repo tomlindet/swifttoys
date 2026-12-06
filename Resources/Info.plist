@@ -5,17 +5,17 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Screenshot</string>
+    <string>PowerToys</string>
     <key>CFBundleExecutable</key>
-    <string>Screenshot</string>
+    <string>PowerToys</string>
     <key>CFBundleIconFile</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>local.thomas.screenshot</string>
+    <string>local.thomas.powertoys</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Screenshot</string>
+    <string>PowerToys</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -29,6 +29,6 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>Screenshot needs Screen Recording permission to capture your screen for cropping and annotation.</string>
+    <string>PowerToys needs Screen Recording permission for its Screenshot utility.</string>
 </dict>
 </plist>

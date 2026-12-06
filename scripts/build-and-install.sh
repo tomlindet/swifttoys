@@ -3,9 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-APP_NAME="Screenshot"
-BUNDLE_ID="local.thomas.screenshot"
-CERT_NAME="${SIGN_IDENTITY:-Screenshot Local Dev}"
+APP_NAME="PowerToys"
+BUNDLE_ID="local.thomas.powertoys"
+CERT_NAME="${SIGN_IDENTITY:-PowerToys Local Dev}"
+LEGACY_CERT_NAME="Screenshot Local Dev"
 BUILD_APP="${ROOT_DIR}/build/${APP_NAME}.app"
 INSTALL_APP="/Applications/${APP_NAME}.app"
 
@@ -28,7 +29,7 @@ cp "${BIN_PATH}" "${BUILD_APP}/Contents/MacOS/${APP_NAME}"
 cp "${ROOT_DIR}/Resources/Info.plist" "${BUILD_APP}/Contents/Info.plist"
 printf "APPL????" > "${BUILD_APP}/Contents/PkgInfo"
 
-# Optional: generate AppIcon.icns from assets/icon.svg if qlmanage + iconutil succeed
+# Generate AppIcon.icns from assets/icon.svg if qlmanage + iconutil succeed
 if [[ -f "${ROOT_DIR}/assets/icon.svg" ]]; then
     TMP_ICON="$(mktemp -d)"
     if qlmanage -t -s 1024 -o "${TMP_ICON}" "${ROOT_DIR}/assets/icon.svg" >/dev/null 2>&1; then
@@ -48,19 +49,26 @@ if [[ -f "${ROOT_DIR}/assets/icon.svg" ]]; then
 fi
 
 echo "==> Code signing..."
+SELECTED_CERT=""
 if security find-identity -v -p codesigning | grep -q "\"${CERT_NAME}\""; then
+    SELECTED_CERT="${CERT_NAME}"
+elif security find-identity -v -p codesigning | grep -q "\"${LEGACY_CERT_NAME}\""; then
+    SELECTED_CERT="${LEGACY_CERT_NAME}"
+fi
+
+if [[ -n "${SELECTED_CERT}" ]]; then
     codesign --force --deep --options runtime \
-        --sign "${CERT_NAME}" \
+        --sign "${SELECTED_CERT}" \
         --identifier "${BUNDLE_ID}" \
         "${BUILD_APP}"
-    echo "    Signed with \"${CERT_NAME}\" (Screen Recording permission will persist across rebuilds)."
+    echo "    Signed with \"${SELECTED_CERT}\" (macOS permissions will persist across rebuilds)."
 else
     codesign --force --deep \
         --sign - \
         --identifier "${BUNDLE_ID}" \
         "${BUILD_APP}"
-    echo "    WARNING: \"${CERT_NAME}\" not found — used ad-hoc signing (-)."
-    echo "    Run ./scripts/setup-cert.sh once so macOS remembers Screen Recording permission across rebuilds."
+    echo "    WARNING: No local code signing certificate found — used ad-hoc signing (-)."
+    echo "    Run ./scripts/setup-cert.sh once so macOS remembers permissions across rebuilds."
 fi
 
 echo "==> Installing to ${INSTALL_APP}..."

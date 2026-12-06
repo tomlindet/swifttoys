@@ -171,7 +171,7 @@ public struct ColorPaletteConfig: Codable, Equatable {
     }
 }
 
-public struct AppConfig: Codable, Equatable {
+public struct ScreenshotConfig: Codable, Equatable {
     public var shortcut: ShortcutConfig
     public var saveDirectory: String
     public var filenamePrefix: String
@@ -183,7 +183,7 @@ public struct AppConfig: Codable, Equatable {
     public var fontName: String
     public var fontSize: CGFloat
 
-    public static let `default` = AppConfig(
+    public static let `default` = ScreenshotConfig(
         shortcut: .default,
         saveDirectory: "~/Downloads",
         filenamePrefix: "Screenshot",
@@ -246,8 +246,31 @@ public struct AppConfig: Codable, Equatable {
     public var textFont: NSFont {
         NSFont(name: fontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize)
     }
+}
+
+public struct PowerToysConfig: Codable, Equatable {
+    public var screenshot: ScreenshotConfig
+
+    public static let `default` = PowerToysConfig(screenshot: .default)
+
+    public init(screenshot: ScreenshotConfig = .default) {
+        self.screenshot = screenshot
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.screenshot = try container.decodeIfPresent(ScreenshotConfig.self, forKey: .screenshot) ?? .default
+    }
 
     public static var defaultConfigURL: URL {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return home
+            .appendingPathComponent(".config", isDirectory: true)
+            .appendingPathComponent("powertoys", isDirectory: true)
+            .appendingPathComponent("config.json", isDirectory: false)
+    }
+
+    public static var legacyScreenshotConfigURL: URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return home
             .appendingPathComponent(".config", isDirectory: true)
@@ -255,23 +278,31 @@ public struct AppConfig: Codable, Equatable {
             .appendingPathComponent("config.json", isDirectory: false)
     }
 
-    public static func loadOrCreate(at url: URL = defaultConfigURL) -> AppConfig {
+    public static func loadOrCreate(
+        at url: URL = defaultConfigURL,
+        legacyURL: URL? = legacyScreenshotConfigURL
+    ) -> PowerToysConfig {
         let fm = FileManager.default
         if !fm.fileExists(atPath: url.path) {
-            try? save(.default, to: url)
-            return .default
+            var initial = PowerToysConfig.default
+            if let legacyURL, fm.fileExists(atPath: legacyURL.path),
+               let legacyData = try? Data(contentsOf: legacyURL),
+               let legacyScreenshot = try? JSONDecoder().decode(ScreenshotConfig.self, from: legacyData) {
+                initial.screenshot = legacyScreenshot
+            }
+            try? save(initial, to: url)
+            return initial
         }
         do {
             let data = try Data(contentsOf: url)
-            let decoder = JSONDecoder()
-            return try decoder.decode(AppConfig.self, from: data)
+            return try JSONDecoder().decode(PowerToysConfig.self, from: data)
         } catch {
-            NSLog("Screenshot: Failed to decode config at \(url.path): \(error). Falling back to defaults.")
+            NSLog("PowerToys: Failed to decode config at \(url.path): \(error). Falling back to defaults.")
             return .default
         }
     }
 
-    public static func save(_ config: AppConfig, to url: URL = defaultConfigURL) throws {
+    public static func save(_ config: PowerToysConfig, to url: URL = defaultConfigURL) throws {
         let fm = FileManager.default
         let dir = url.deletingLastPathComponent()
         if !fm.fileExists(atPath: dir.path) {
