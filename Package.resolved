@@ -1,0 +1,15 @@
+{
+  "originHash" : "dcfcdc66ecc4420a46083c2a08f96546445a1ee6ea711d38f9d4748d4cb0305d",
+  "pins" : [
+    {
+      "identity" : "hotkey",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/soffes/HotKey.git",
+      "state" : {
+        "revision" : "a3cf605d7a96f6ff50e04fcb6dea6e2613cfcbe4",
+        "version" : "0.2.1"
+      }
+    }
+  ],
+  "version" : 3
+}
