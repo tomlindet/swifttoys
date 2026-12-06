@@ -6,7 +6,7 @@ A lightweight, native macOS 27 (Apple Silicon) menu-bar suite of focused power-u
 
 ## Included Tools
 
-### Screenshot (`⌘⇧7`)
+### 1. Screenshot (`⌘⇧7`)
 Fast, native screen capture, annotation, offline OCR, and sticky pinning (inspired by Lightshot, Flameshot, and Shottr):
 - **Global hotkey**: `⌘⇧7` (works with both `7` and `è` on French AZERTY via hardware keycode)
 - **Instant frozen overlay**: zero zoom animation, auto-closes when swiping between Desktops, `+` crosshair cursor, live `W × H` pixel badge, drag-to-move & resize handles, and `←↑↓→` 1pt nudging (`Shift + Arrows` for 1pt resizing)
@@ -22,11 +22,35 @@ Fast, native screen capture, annotation, offline OCR, and sticky pinning (inspir
   - **`⌘C`** → copies full-Retina PNG to clipboard and closes
   - **`⌘O`** (or `O`) → offline Apple Vision OCR (auto language detection) straight to clipboard and closes
   - **`⌘P`** → pins the cropped screenshot as an always-on-top floating window (drag to move, scroll to zoom, `⌘C`/`⌘S`, right-click for opacity, `Esc` or double-click to close)
-- **Clean `Esc` hierarchy**:
-  1. Typing in text box → commits text
-  2. Tool selected → deselects tool
-  3. Selection active → clears selection & annotations (back to full grey)
-  4. Full grey → closes overlay
+
+### 2. Clipboard Manager (`⌘⇧V`)
+Fast Windows-PowerToys/Jumpcut-style clipboard history anchored right next to your mouse pointer:
+- Captures everything copied (text + screenshots/images) up to **50 items** (configurable), automatically ignoring password manager concealed entries
+- **Unmodified `⌘C` / `⌘V`**: zero interference with standard copy/paste
+- **`⌘⇧V` Liquid Glass popup**:
+  - **History | Pinned** tabs (`Tab` to toggle)
+  - **Type immediately to filter**, `↑`/`↓` to navigate, `Enter` or click to paste and bump back to top of the stack
+  - **Trims whitespace & pastes plain text by default**; hold **`⌥`** (`⌥Enter` / `⌥Click`) to paste raw untrimmed text
+  - **Hover actions** on each row: **Pin** (*Permanent* / *1 Hour* / *Until Reboot* / *Unpin*) and **Delete** (`⌘⌫`)
+  - Only permanent pins persist across reboots; unpinned history stays cleanly in memory
+  - Displays a live **color swatch dot** next to hex color entries (`#2563EB`)
+
+### 3. Color Picker (`⌘⌥⇧C`)
+Instant frozen-screen pipette with sRGB color-managed accuracy on Display P3 screens:
+- **`⌘⌥⇧C`** freezes the screen (zero zoom) with a crisp **11×11 zoomed pixel-grid loupe** and live **HEX / RGB / HSL** readout (`← ↑ ↓ →` nudges by 1 exact pixel)
+- **Click** (or `Enter`/`Space`) locks the color into a compact floating Liquid Glass card
+- **`⌘C`** (or `Enter`) copies **HEX** and closes; click any row (HEX / RGB / HSL) to copy that format; press **`P`** to re-pick; **`Esc`** or Desktop swipe closes
+
+### 4. Password Helpers (`F11`, `F12`, customizable)
+Touch ID–gated encrypted password snippets with zero plaintext in `config.json`:
+- **AES-256-GCM encrypted vault** at `~/.config/powertoys/secrets.vault` (`0600`) with a single 256-bit master key stored in your **macOS Login Keychain**
+- **Touch ID gate** with a configurable **30-second grace window** (automatically cleared on screen lock/sleep) and macOS password fallback
+- **Concealed paste + clipboard auto-restore** (`currentHostOnly` blocks Universal Clipboard sync, privacy markers keep Clipboard History clean, restores previous clipboard ~350 ms later); optional **Direct Keystrokes** mode per password
+- **Manage Passwords…** menu bar window lets you name passwords, record shortcuts, set/update masked secrets, and delete entries
+
+### 5. Window Snap (`⌥⌘←`, `⌥⌘→`, `⌥⌘↑`, `⌥⌘F`)
+Lightweight Accessibility-based window snapping across single and multi-monitor setups:
+- **`⌥⌘←`** → Left Half · **`⌥⌘→`** → Right Half · **`⌥⌘↑`** & **`⌥⌘F`** → Maximize (respects menu bar & Dock)
 
 ## First-Time Setup
 
@@ -38,14 +62,40 @@ Fast, native screen capture, annotation, offline OCR, and sticky pinning (inspir
    ```bash
    ./scripts/build-and-install.sh --launch
    ```
-3. Grant **Screen Recording** permission for **PowerToys** in **System Settings → Privacy & Security → Screen & System Audio Recording** when prompted on first capture, then quit and reopen PowerToys.
+3. Grant permissions in **System Settings → Privacy & Security** when prompted:
+   - **Screen & System Audio Recording** → required for Screenshot & Color Picker
+   - **Accessibility** → required for Clipboard Manager auto-paste on click
 
 ## Configuration
 
-Auto-generated on first launch at `~/.config/powertoys/config.json` (migrates automatically from `~/.config/screenshot/config.json` if present):
+Auto-generated at `~/.config/powertoys/config.json` (open via the menu bar icon):
 
 ```json
 {
+  "clipboard" : {
+    "ignoreConcealed" : true,
+    "maxItems" : 50,
+    "shortcut" : {
+      "key" : "v",
+      "modifiers" : [
+        "command",
+        "shift"
+      ]
+    },
+    "trimOnPaste" : true
+  },
+  "colorPicker" : {
+    "includeHashPrefix" : true,
+    "shortcut" : {
+      "key" : "c",
+      "modifiers" : [
+        "command",
+        "option",
+        "shift"
+      ]
+    },
+    "uppercaseHex" : true
+  },
   "screenshot" : {
     "colors" : {
       "black" : "#000000",
@@ -71,5 +121,3 @@ Auto-generated on first launch at `~/.config/powertoys/config.json` (migrates au
   }
 }
 ```
-
-Changes reload automatically on next trigger (or immediately via **Reload Config** in the menu bar).

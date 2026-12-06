@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import CryptoKit
 import Foundation
 import HotKey
 import XCTest
@@ -342,5 +343,285 @@ final class PowerToysTests: XCTestCase {
         let recognized = try await TextRecognizer.recognizeText(in: image)
         XCTAssertTrue(recognized.uppercased().contains("HELLO"), "Expected OCR to contain HELLO, got: \(recognized)")
         XCTAssertTrue(recognized.contains("42"), "Expected OCR to contain 42, got: \(recognized)")
+    }
+
+    // MARK: - Clipboard Manager Tests
+
+    func testClipboardStoreLimitDedupeAndBump() {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let store = ClipboardStore(maxUnpinnedItems: 3, storageDirectory: tempDir, bootTimeProvider: { 1000 })
+        let a = store.recordText("first")!
+        let b = store.recordText("second")!
+        let c = store.recordText("third")!
+        store.setPin(.permanent, for: a.id)
+
+        // Adding 2 more unpinned items should evict "second" (oldest unpinned) while keeping pinned "first"
+        _ = store.recordText("fourth")
+        _ = store.recordText("fifth")
+
+        let history = store.historyEntries()
+        XCTAssertEqual(history.count, 4) // 3 unpinned + 1 permanent pin
+        XCTAssertTrue(history.contains(where: { $0.id == a.id }))
+        XCTAssertFalse(history.contains(where: { $0.id == b.id }))
+        XCTAssertTrue(history.contains(where: { $0.id == c.id }))
+
+        // Deduplicating an existing text bumps it to top instead of duplicating
+        store.recordText("third")
+        XCTAssertEqual(store.historyEntries().first?.id, c.id)
+        XCTAssertEqual(store.historyEntries().count, 4)
+
+        // Filter search works case-insensitively
+        XCTAssertEqual(store.historyEntries(matching: "FIF").count, 1)
+        XCTAssertEqual(store.pinnedEntries().count, 1)
+        XCTAssertEqual(store.pinnedEntries().first?.id, a.id)
+    }
+
+    func testClipboardPinPersistenceAndExpiry() {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let now = Date()
+        let boot1: TimeInterval = 1_700_000_000
+        let store1 = ClipboardStore(maxUnpinnedItems: 50, storageDirectory: tempDir, bootTimeProvider: { boot1 })
+
+        let perm = store1.recordText("permanent-note")!
+        let hour = store1.recordText("temp-1h")!
+        let reboot = store1.recordText("temp-reboot")!
+        _ = store1.recordText("unpinned-ephemeral")!
+
+        store1.setPin(.permanent, for: perm.id)
+        store1.setPin(.oneHour(expiresAt: now.addingTimeInterval(3600)), for: hour.id)
+        store1.setPin(.untilReboot(bootTime: boot1), for: reboot.id)
+
+        // Relaunch within SAME boot: unpinned is gone, all 3 pins survive
+        let sameBootStore = ClipboardStore(maxUnpinnedItems: 50, storageDirectory: tempDir, bootTimeProvider: { boot1 })
+        XCTAssertEqual(sameBootStore.entries.count, 3)
+
+        // Advance time > 1 hour within same boot: 1-hour pin expires, permanent & reboot stay pinned
+        let afterTwoHours = now.addingTimeInterval(7200)
+        XCTAssertEqual(sameBootStore.pinnedEntries(now: afterTwoHours).count, 2)
+        XCTAssertFalse(sameBootStore.pinnedEntries(now: afterTwoHours).contains(where: { $0.id == hour.id }))
+
+        // Simulate reboot (new bootTime): ONLY permanent pin survives
+        let afterRebootStore = ClipboardStore(maxUnpinnedItems: 50, storageDirectory: tempDir, bootTimeProvider: { boot1 + 900 })
+        XCTAssertEqual(afterRebootStore.pinnedEntries().map(\.id), [perm.id])
+    }
+
+    func testClipboardTrimmingAndHexDetection() {
+        let sample = "   hello world \n\t "
+        XCTAssertEqual(ClipboardTextFormatter.textForPaste(sample, trimByDefault: true, forceRaw: false), "hello world")
+        XCTAssertEqual(ClipboardTextFormatter.textForPaste(sample, trimByDefault: true, forceRaw: true), sample)
+        XCTAssertEqual(ClipboardTextFormatter.textForPaste(sample, trimByDefault: false, forceRaw: false), sample)
+
+        XCTAssertNotNil(HexColorDetector.detectColor(in: "#2563EB"))
+        XCTAssertNotNil(HexColorDetector.detectColor(in: "  #f0a  "))
+        XCTAssertNil(HexColorDetector.detectColor(in: "hello #2563EB"))
+        XCTAssertNil(HexColorDetector.detectColor(in: "#ZZZZZZ"))
+    }
+
+    // MARK: - Color Picker Tests
+
+    func testPickedColorFormattingAndSRGBSampling() throws {
+        let brandBlue = PickedColor(r: 37, g: 99, b: 235)
+        XCTAssertEqual(brandBlue.hexString(uppercase: true, includeHash: true), "#2563EB")
+        XCTAssertEqual(brandBlue.hexString(uppercase: false, includeHash: false), "2563eb")
+        XCTAssertEqual(brandBlue.rgbString, "rgb(37, 99, 235)")
+        XCTAssertEqual(brandBlue.hslString, "hsl(221, 83%, 53%)")
+
+        let pureRed = PickedColor(r: 255, g: 0, b: 0)
+        XCTAssertEqual(pureRed.hslString, "hsl(0, 100%, 50%)")
+
+        let neutralGrey = PickedColor(r: 128, g: 128, b: 128)
+        XCTAssertEqual(neutralGrey.hslComponents.s, 0)
+
+        // Render a 2x sRGB image with brandBlue on top half (CG y=20..40) and pureRed on bottom half (CG y=0..20)
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 40,
+            height: 40,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        ctx.setFillColor(pureRed.cgColor)
+        ctx.fill(CGRect(x: 0, y: 0, width: 40, height: 20))
+        ctx.setFillColor(brandBlue.cgColor)
+        ctx.fill(CGRect(x: 0, y: 20, width: 40, height: 20))
+
+        let img = try XCTUnwrap(ctx.makeImage())
+        let buffer = try XCTUnwrap(SRGBPixelBuffer(cgImage: img))
+        // In flipped display coordinates (0..20pt), y=5 is top half (blue), y=15 is bottom half (red)
+        let topSample = buffer.colorAt(viewPoint: CGPoint(x: 10, y: 5), displayPointSize: CGSize(width: 20, height: 20))
+        let bottomSample = buffer.colorAt(viewPoint: CGPoint(x: 10, y: 15), displayPointSize: CGSize(width: 20, height: 20))
+        XCTAssertEqual(topSample, brandBlue)
+        XCTAssertEqual(bottomSample, pureRed)
+    }
+
+    // MARK: - Secrets Vault, Touch ID Gate & Window Manager Tests
+
+    func testShortcutEmptyModifiersAndArrowDefaults() {
+        let f11 = ShortcutConfig(key: "f11", modifiers: [])
+        XCTAssertEqual(f11.hotKey, .f11)
+        XCTAssertEqual(f11.modifierFlags, [])
+        XCTAssertEqual(f11.displayString, "F11")
+
+        let leftSnap = ShortcutConfig(key: "left", modifiers: ["option", "command"])
+        XCTAssertEqual(leftSnap.hotKey, .leftArrow)
+        XCTAssertEqual(leftSnap.modifierFlags, [.option, .command])
+        XCTAssertEqual(leftSnap.displayString, "⌥⌘←")
+
+        let secretsCfg = PowerToysConfig.default.secrets
+        XCTAssertEqual(secretsCfg.touchIdGraceSeconds, 30)
+        XCTAssertEqual(secretsCfg.entries.count, 2)
+        XCTAssertEqual(secretsCfg.entries[0].shortcut.displayString, "F11")
+        XCTAssertEqual(secretsCfg.entries[1].shortcut.displayString, "F12")
+
+        let wmCfg = PowerToysConfig.default.windowManager
+        XCTAssertTrue(wmCfg.enabled)
+        XCTAssertEqual(wmCfg.bindings.map(\.shortcut.displayString), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘F"])
+        XCTAssertEqual(wmCfg.bindings.map(\.action), [.leftHalf, .rightHalf, .maximize, .maximize])
+    }
+
+    func testSecretsVaultEncryptionAADTamperAndPermissions() throws {
+        struct InMemoryKeyProvider: VaultKeyProvider {
+            let key: SymmetricKey
+            func loadOrCreateKey() throws -> SymmetricKey { key }
+        }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let vaultURL = tempDir.appendingPathComponent("secrets.vault")
+        let keyProvider = InMemoryKeyProvider(key: SymmetricKey(size: .bits256))
+        let vault = SecretsVault(vaultURL: vaultURL, keyProvider: keyProvider)
+
+        XCTAssertFalse(vault.hasSecret(for: "pw-1"))
+
+        let secret1 = "S3cr3t!Pass#1-éà"
+        let secret2 = "Another$Secret99"
+        try vault.setSecret(secret1, for: "pw-1")
+        try vault.setSecret(secret2, for: "pw-2")
+
+        XCTAssertTrue(vault.hasSecret(for: "pw-1"))
+        XCTAssertTrue(vault.hasSecret(for: "pw-2"))
+
+        // Plaintext must never appear on disk, and file permissions must be 0600
+        let rawOnDisk = try String(contentsOf: vaultURL, encoding: .utf8)
+        XCTAssertFalse(rawOnDisk.contains(secret1))
+        XCTAssertFalse(rawOnDisk.contains(secret2))
+        let attrs = try FileManager.default.attributesOfItem(atPath: vaultURL.path)
+        let posix = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        XCTAssertEqual(posix, 0o600)
+
+        // Decryption round-trip
+        let decrypted1 = try vault.withDecryptedSecret(for: "pw-1") { data in
+            String(data: data, encoding: .utf8)
+        }
+        XCTAssertEqual(decrypted1, secret1)
+
+        // Swapping ciphertext between entry IDs must fail AAD verification
+        let rawJSON = try Data(contentsOf: vaultURL)
+        var obj = try XCTUnwrap(JSONSerialization.jsonObject(with: rawJSON) as? [String: Any])
+        var entries = try XCTUnwrap(obj["entries"] as? [String: String])
+        entries["pw-2"] = entries["pw-1"]
+        obj["entries"] = entries
+        try JSONSerialization.data(withJSONObject: obj).write(to: vaultURL)
+
+        XCTAssertThrowsError(try vault.withDecryptedSecret(for: "pw-2") { _ in }) { error in
+            XCTAssertEqual(error as? SecretsVaultError, .corruptedVault)
+        }
+
+        // Remove entry
+        try vault.removeSecret(for: "pw-1")
+        XCTAssertFalse(vault.hasSecret(for: "pw-1"))
+
+        // Memory wipe clears buffer
+        var sensitive = Data("top-secret".utf8)
+        SecretMemory.wipe(&sensitive)
+        XCTAssertTrue(sensitive.isEmpty)
+    }
+
+    @MainActor
+    func testTouchIDGateGraceWindowAndInvalidation() async {
+        final class MockAuthBackend: BiometricAuthBackend, @unchecked Sendable {
+            var evaluateCount = 0
+            var nextResult: Result<Void, Error> = .success(())
+            func evaluate(reason: String, allowPasswordFallback: Bool) async -> Result<Void, Error> {
+                evaluateCount += 1
+                return nextResult
+            }
+        }
+
+        let backend = MockAuthBackend()
+        var currentTime = Date(timeIntervalSince1970: 1_700_000_000)
+        let gate = TouchIDGate(backend: backend, nowProvider: { currentTime }, observeScreenLock: false)
+
+        // First trigger prompts Touch ID
+        let r1 = await gate.authenticate(reason: "paste", graceSeconds: 30, allowPasswordFallback: true)
+        if case .failure = r1 { XCTFail("Expected success") }
+        XCTAssertEqual(backend.evaluateCount, 1)
+
+        // 10s later -> within 30s grace window -> no new prompt
+        currentTime.addTimeInterval(10)
+        let r2 = await gate.authenticate(reason: "paste", graceSeconds: 30, allowPasswordFallback: true)
+        if case .failure = r2 { XCTFail("Expected success") }
+        XCTAssertEqual(backend.evaluateCount, 1)
+
+        // 25s more (total 35s) -> grace expired -> prompts again
+        currentTime.addTimeInterval(25)
+        let r3 = await gate.authenticate(reason: "paste", graceSeconds: 30, allowPasswordFallback: true)
+        if case .failure = r3 { XCTFail("Expected success") }
+        XCTAssertEqual(backend.evaluateCount, 2)
+
+        // Screen lock invalidation -> prompts immediately even 1s later
+        gate.invalidateGraceWindow()
+        currentTime.addTimeInterval(1)
+        let r4 = await gate.authenticate(reason: "paste", graceSeconds: 30, allowPasswordFallback: true)
+        if case .failure = r4 { XCTFail("Expected success") }
+        XCTAssertEqual(backend.evaluateCount, 3)
+
+        // graceSeconds == 0 always prompts
+        let r5 = await gate.authenticate(reason: "paste", graceSeconds: 0, allowPasswordFallback: true)
+        if case .failure = r5 { XCTFail("Expected success") }
+        XCTAssertEqual(backend.evaluateCount, 4)
+    }
+
+    func testWindowLayoutMultiMonitorAndSnapping() {
+        // Primary display 1440×900 (menu bar 25pt top, dock 60pt bottom -> visibleFrame AppKit y=60, h=815)
+        let primaryHeight: CGFloat = 900
+        let primaryFrameAX = WindowLayout.appKitToAX(CGRect(x: 0, y: 0, width: 1440, height: 900), primaryScreenHeight: primaryHeight)
+        let primaryVisibleAX = WindowLayout.appKitToAX(CGRect(x: 0, y: 60, width: 1440, height: 815), primaryScreenHeight: primaryHeight)
+        XCTAssertEqual(primaryFrameAX, CGRect(x: 0, y: 0, width: 1440, height: 900))
+        XCTAssertEqual(primaryVisibleAX, CGRect(x: 0, y: 25, width: 1440, height: 815))
+
+        // Secondary display to the right (1921 odd width to verify exact pixel split)
+        let secondaryFrameAX = WindowLayout.appKitToAX(CGRect(x: 1440, y: -180, width: 1921, height: 1080), primaryScreenHeight: primaryHeight)
+        let secondaryVisibleAX = WindowLayout.appKitToAX(CGRect(x: 1440, y: -180, width: 1921, height: 1055), primaryScreenHeight: primaryHeight)
+        XCTAssertEqual(secondaryVisibleAX, CGRect(x: 1440, y: 25, width: 1921, height: 1055))
+
+        let screens = [
+            ScreenBoundsAX(frame: primaryFrameAX, visibleFrame: primaryVisibleAX),
+            ScreenBoundsAX(frame: secondaryFrameAX, visibleFrame: secondaryVisibleAX)
+        ]
+
+        // Window mostly on secondary display picks secondary display
+        let windowOnSecondary = CGRect(x: 1600, y: 100, width: 800, height: 600)
+        let picked = WindowLayout.screenContaining(windowFrame: windowOnSecondary, screens: screens)
+        XCTAssertEqual(picked?.visibleFrame, secondaryVisibleAX)
+
+        let left = WindowLayout.targetFrame(for: .leftHalf, in: secondaryVisibleAX, currentWindowFrame: windowOnSecondary)
+        let right = WindowLayout.targetFrame(for: .rightHalf, in: secondaryVisibleAX, currentWindowFrame: windowOnSecondary)
+        let maxRect = WindowLayout.targetFrame(for: .maximize, in: secondaryVisibleAX, currentWindowFrame: windowOnSecondary)
+
+        XCTAssertEqual(left.minX, 1440)
+        XCTAssertEqual(left.maxX, right.minX)
+        XCTAssertEqual(left.width + right.width, secondaryVisibleAX.width)
+        XCTAssertEqual(left.height, secondaryVisibleAX.height)
+        XCTAssertEqual(right.height, secondaryVisibleAX.height)
+        XCTAssertEqual(maxRect, secondaryVisibleAX)
     }
 }

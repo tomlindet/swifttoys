@@ -49,7 +49,7 @@ public struct ShortcutConfig: Codable, Equatable {
                 break
             }
         }
-        return flags.isEmpty ? [.command, .shift] : flags
+        return flags
     }
 
     public var displayString: String {
@@ -59,8 +59,21 @@ public struct ShortcutConfig: Codable, Equatable {
         if flags.contains(.option) { result += "⌥" }
         if flags.contains(.shift) { result += "⇧" }
         if flags.contains(.command) { result += "⌘" }
-        result += key.uppercased()
+        result += Self.displayKeyName(for: key)
         return result
+    }
+
+    public static func displayKeyName(for raw: String) -> String {
+        switch raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines) {
+        case "left", "leftarrow", "←": return "←"
+        case "right", "rightarrow", "→": return "→"
+        case "up", "uparrow", "↑": return "↑"
+        case "down", "downarrow", "↓": return "↓"
+        case "space": return "Space"
+        case "return", "enter": return "↵"
+        case "tab": return "⇥"
+        default: return raw.uppercased()
+        }
     }
 
     /// Maps key strings (including French AZERTY top-row equivalents like "è" -> .seven)
@@ -116,9 +129,122 @@ public struct ShortcutConfig: Codable, Equatable {
         case "f10": return .f10
         case "f11": return .f11
         case "f12": return .f12
+        case "f13": return .f13
+        case "f14": return .f14
+        case "f15": return .f15
+        case "f16": return .f16
+        case "f17": return .f17
+        case "f18": return .f18
+        case "f19": return .f19
+        case "f20": return .f20
+        case "left", "leftarrow", "←": return .leftArrow
+        case "right", "rightarrow", "→": return .rightArrow
+        case "up", "uparrow", "↑": return .upArrow
+        case "down", "downarrow", "↓": return .downArrow
         case "space": return .space
+        case "return", "enter": return .return
+        case "tab": return .tab
         default: return nil
         }
+    }
+
+    public static func canonicalKeyName(for key: Key) -> String? {
+        switch key {
+        case .zero: return "0"
+        case .one: return "1"
+        case .two: return "2"
+        case .three: return "3"
+        case .four: return "4"
+        case .five: return "5"
+        case .six: return "6"
+        case .seven: return "7"
+        case .eight: return "8"
+        case .nine: return "9"
+        case .a: return "a"
+        case .b: return "b"
+        case .c: return "c"
+        case .d: return "d"
+        case .e: return "e"
+        case .f: return "f"
+        case .g: return "g"
+        case .h: return "h"
+        case .i: return "i"
+        case .j: return "j"
+        case .k: return "k"
+        case .l: return "l"
+        case .m: return "m"
+        case .n: return "n"
+        case .o: return "o"
+        case .p: return "p"
+        case .q: return "q"
+        case .r: return "r"
+        case .s: return "s"
+        case .t: return "t"
+        case .u: return "u"
+        case .v: return "v"
+        case .w: return "w"
+        case .x: return "x"
+        case .y: return "y"
+        case .z: return "z"
+        case .f1: return "f1"
+        case .f2: return "f2"
+        case .f3: return "f3"
+        case .f4: return "f4"
+        case .f5: return "f5"
+        case .f6: return "f6"
+        case .f7: return "f7"
+        case .f8: return "f8"
+        case .f9: return "f9"
+        case .f10: return "f10"
+        case .f11: return "f11"
+        case .f12: return "f12"
+        case .f13: return "f13"
+        case .f14: return "f14"
+        case .f15: return "f15"
+        case .f16: return "f16"
+        case .f17: return "f17"
+        case .f18: return "f18"
+        case .f19: return "f19"
+        case .f20: return "f20"
+        case .leftArrow: return "left"
+        case .rightArrow: return "right"
+        case .upArrow: return "up"
+        case .downArrow: return "down"
+        case .space: return "space"
+        case .return: return "return"
+        case .tab: return "tab"
+        default: return nil
+        }
+    }
+
+    public static func isFunctionKey(_ key: Key) -> Bool {
+        switch key {
+        case .f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10,
+             .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Converts a keyDown NSEvent into a ShortcutConfig for UI shortcut recording.
+    /// Bare function keys (F1–F20) are allowed without modifiers; other keys require at least one modifier.
+    public static func from(event: NSEvent) -> ShortcutConfig? {
+        guard let key = Key(carbonKeyCode: UInt32(event.keyCode)),
+              let name = canonicalKeyName(for: key) else {
+            return nil
+        }
+        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        var mods: [String] = []
+        if flags.contains(.control) { mods.append("control") }
+        if flags.contains(.option) { mods.append("option") }
+        if flags.contains(.shift) { mods.append("shift") }
+        if flags.contains(.command) { mods.append("command") }
+
+        if mods.isEmpty && !isFunctionKey(key) {
+            return nil
+        }
+        return ShortcutConfig(key: name, modifiers: mods)
     }
 }
 
@@ -248,18 +374,254 @@ public struct ScreenshotConfig: Codable, Equatable {
     }
 }
 
+public struct ClipboardConfig: Codable, Equatable {
+    public var shortcut: ShortcutConfig
+    public var maxItems: Int
+    public var trimOnPaste: Bool
+    public var ignoreConcealed: Bool
+
+    public static let `default` = ClipboardConfig(
+        shortcut: ShortcutConfig(key: "v", modifiers: ["command", "shift"]),
+        maxItems: 50,
+        trimOnPaste: true,
+        ignoreConcealed: true
+    )
+
+    public init(
+        shortcut: ShortcutConfig = ShortcutConfig(key: "v", modifiers: ["command", "shift"]),
+        maxItems: Int = 50,
+        trimOnPaste: Bool = true,
+        ignoreConcealed: Bool = true
+    ) {
+        self.shortcut = shortcut
+        self.maxItems = max(1, maxItems)
+        self.trimOnPaste = trimOnPaste
+        self.ignoreConcealed = ignoreConcealed
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        let rawMax = try container.decodeIfPresent(Int.self, forKey: .maxItems) ?? Self.default.maxItems
+        self.maxItems = min(max(rawMax, 1), 500)
+        self.trimOnPaste = try container.decodeIfPresent(Bool.self, forKey: .trimOnPaste) ?? Self.default.trimOnPaste
+        self.ignoreConcealed = try container.decodeIfPresent(Bool.self, forKey: .ignoreConcealed) ?? Self.default.ignoreConcealed
+    }
+}
+
+public struct ColorPickerConfig: Codable, Equatable {
+    public var shortcut: ShortcutConfig
+    public var uppercaseHex: Bool
+    public var includeHashPrefix: Bool
+
+    public static let `default` = ColorPickerConfig(
+        shortcut: ShortcutConfig(key: "c", modifiers: ["command", "option", "shift"]),
+        uppercaseHex: true,
+        includeHashPrefix: true
+    )
+
+    public init(
+        shortcut: ShortcutConfig = ShortcutConfig(key: "c", modifiers: ["command", "option", "shift"]),
+        uppercaseHex: Bool = true,
+        includeHashPrefix: Bool = true
+    ) {
+        self.shortcut = shortcut
+        self.uppercaseHex = uppercaseHex
+        self.includeHashPrefix = includeHashPrefix
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        self.uppercaseHex = try container.decodeIfPresent(Bool.self, forKey: .uppercaseHex) ?? Self.default.uppercaseHex
+        self.includeHashPrefix = try container.decodeIfPresent(Bool.self, forKey: .includeHashPrefix) ?? Self.default.includeHashPrefix
+    }
+}
+
+public enum SecretDeliveryMode: String, Codable, Equatable, CaseIterable {
+    case paste
+    case type
+
+    public var displayName: String {
+        switch self {
+        case .paste: return "Concealed Paste + Restore"
+        case .type: return "Direct Keystrokes"
+        }
+    }
+}
+
+public struct SecretEntryConfig: Codable, Equatable, Identifiable {
+    public var id: String
+    public var label: String
+    public var shortcut: ShortcutConfig
+    public var delivery: SecretDeliveryMode
+    public var pressEnter: Bool
+
+    public init(
+        id: String = UUID().uuidString.lowercased(),
+        label: String,
+        shortcut: ShortcutConfig,
+        delivery: SecretDeliveryMode = .paste,
+        pressEnter: Bool = false
+    ) {
+        self.id = id
+        self.label = label
+        self.shortcut = shortcut
+        self.delivery = delivery
+        self.pressEnter = pressEnter
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString.lowercased()
+        self.label = try container.decodeIfPresent(String.self, forKey: .label) ?? "Secret"
+        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
+            ?? ShortcutConfig(key: "f11", modifiers: [])
+        self.delivery = try container.decodeIfPresent(SecretDeliveryMode.self, forKey: .delivery) ?? .paste
+        self.pressEnter = try container.decodeIfPresent(Bool.self, forKey: .pressEnter) ?? false
+    }
+}
+
+public struct SecretsConfig: Codable, Equatable {
+    public var touchIdGraceSeconds: Int
+    public var allowPasswordFallback: Bool
+    public var entries: [SecretEntryConfig]
+
+    public static let `default` = SecretsConfig(
+        touchIdGraceSeconds: 30,
+        allowPasswordFallback: true,
+        entries: [
+            SecretEntryConfig(
+                id: "main-password-1",
+                label: "Main Password",
+                shortcut: ShortcutConfig(key: "f11", modifiers: []),
+                delivery: .paste,
+                pressEnter: false
+            ),
+            SecretEntryConfig(
+                id: "main-password-2",
+                label: "Secondary Password",
+                shortcut: ShortcutConfig(key: "f12", modifiers: []),
+                delivery: .paste,
+                pressEnter: false
+            )
+        ]
+    )
+
+    public init(
+        touchIdGraceSeconds: Int = 30,
+        allowPasswordFallback: Bool = true,
+        entries: [SecretEntryConfig] = SecretsConfig.default.entries
+    ) {
+        self.touchIdGraceSeconds = min(max(touchIdGraceSeconds, 0), 600)
+        self.allowPasswordFallback = allowPasswordFallback
+        self.entries = entries
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawGrace = try container.decodeIfPresent(Int.self, forKey: .touchIdGraceSeconds) ?? Self.default.touchIdGraceSeconds
+        self.touchIdGraceSeconds = min(max(rawGrace, 0), 600)
+        self.allowPasswordFallback = try container.decodeIfPresent(Bool.self, forKey: .allowPasswordFallback) ?? Self.default.allowPasswordFallback
+        self.entries = try container.decodeIfPresent([SecretEntryConfig].self, forKey: .entries) ?? Self.default.entries
+    }
+}
+
+public enum WindowAction: String, Codable, Equatable, CaseIterable {
+    case leftHalf
+    case rightHalf
+    case topHalf
+    case bottomHalf
+    case maximize
+    case center
+
+    public var displayName: String {
+        switch self {
+        case .leftHalf: return "Left Half"
+        case .rightHalf: return "Right Half"
+        case .topHalf: return "Top Half"
+        case .bottomHalf: return "Bottom Half"
+        case .maximize: return "Maximize"
+        case .center: return "Center"
+        }
+    }
+}
+
+public struct WindowBindingConfig: Codable, Equatable {
+    public var action: WindowAction
+    public var shortcut: ShortcutConfig
+
+    public init(action: WindowAction, shortcut: ShortcutConfig) {
+        self.action = action
+        self.shortcut = shortcut
+    }
+}
+
+public struct WindowManagerConfig: Codable, Equatable {
+    public var enabled: Bool
+    public var bindings: [WindowBindingConfig]
+
+    public static let `default` = WindowManagerConfig(
+        enabled: true,
+        bindings: [
+            WindowBindingConfig(action: .leftHalf, shortcut: ShortcutConfig(key: "left", modifiers: ["option", "command"])),
+            WindowBindingConfig(action: .rightHalf, shortcut: ShortcutConfig(key: "right", modifiers: ["option", "command"])),
+            WindowBindingConfig(action: .maximize, shortcut: ShortcutConfig(key: "up", modifiers: ["option", "command"])),
+            WindowBindingConfig(action: .maximize, shortcut: ShortcutConfig(key: "f", modifiers: ["option", "command"]))
+        ]
+    )
+
+    public init(
+        enabled: Bool = true,
+        bindings: [WindowBindingConfig] = WindowManagerConfig.default.bindings
+    ) {
+        self.enabled = enabled
+        self.bindings = bindings
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.default.enabled
+        self.bindings = try container.decodeIfPresent([WindowBindingConfig].self, forKey: .bindings) ?? Self.default.bindings
+    }
+}
+
 public struct PowerToysConfig: Codable, Equatable {
     public var screenshot: ScreenshotConfig
+    public var clipboard: ClipboardConfig
+    public var colorPicker: ColorPickerConfig
+    public var secrets: SecretsConfig
+    public var windowManager: WindowManagerConfig
 
-    public static let `default` = PowerToysConfig(screenshot: .default)
+    public static let `default` = PowerToysConfig(
+        screenshot: .default,
+        clipboard: .default,
+        colorPicker: .default,
+        secrets: .default,
+        windowManager: .default
+    )
 
-    public init(screenshot: ScreenshotConfig = .default) {
+    public init(
+        screenshot: ScreenshotConfig = .default,
+        clipboard: ClipboardConfig = .default,
+        colorPicker: ColorPickerConfig = .default,
+        secrets: SecretsConfig = .default,
+        windowManager: WindowManagerConfig = .default
+    ) {
         self.screenshot = screenshot
+        self.clipboard = clipboard
+        self.colorPicker = colorPicker
+        self.secrets = secrets
+        self.windowManager = windowManager
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.screenshot = try container.decodeIfPresent(ScreenshotConfig.self, forKey: .screenshot) ?? .default
+        self.clipboard = try container.decodeIfPresent(ClipboardConfig.self, forKey: .clipboard) ?? .default
+        self.colorPicker = try container.decodeIfPresent(ColorPickerConfig.self, forKey: .colorPicker) ?? .default
+        self.secrets = try container.decodeIfPresent(SecretsConfig.self, forKey: .secrets) ?? .default
+        self.windowManager = try container.decodeIfPresent(WindowManagerConfig.self, forKey: .windowManager) ?? .default
     }
 
     public static var defaultConfigURL: URL {
@@ -295,7 +657,16 @@ public struct PowerToysConfig: Codable, Equatable {
         }
         do {
             let data = try Data(contentsOf: url)
-            return try JSONDecoder().decode(PowerToysConfig.self, from: data)
+            let decoded = try JSONDecoder().decode(PowerToysConfig.self, from: data)
+            // Backfill newly added tool sections into existing config file so Open Config shows them
+            if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               rawDict["clipboard"] == nil
+                || rawDict["colorPicker"] == nil
+                || rawDict["secrets"] == nil
+                || rawDict["windowManager"] == nil {
+                try? save(decoded, to: url)
+            }
+            return decoded
         } catch {
             NSLog("PowerToys: Failed to decode config at \(url.path): \(error). Falling back to defaults.")
             return .default
