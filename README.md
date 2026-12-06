@@ -48,9 +48,20 @@ Touch ID–gated encrypted password snippets with zero plaintext in `config.json
 - **Concealed paste + clipboard auto-restore** (`currentHostOnly` blocks Universal Clipboard sync, privacy markers keep Clipboard History clean, restores previous clipboard ~350 ms later); optional **Direct Keystrokes** mode per password
 - **Manage Passwords…** menu bar window lets you name passwords, record shortcuts, set/update masked secrets, and delete entries
 
-### 5. Window Snap (`⌥⌘←`, `⌥⌘→`, `⌥⌘↑`, `⌥⌘F`)
+### 5. Window Snap (`⌥⌘←`, `⌥⌘→`, `⌥⌘↑`, `⌥⌘F`, `⌃⌥⌘←/→`)
 Lightweight Accessibility-based window snapping across single and multi-monitor setups:
-- **`⌥⌘←`** → Left Half · **`⌥⌘→`** → Right Half · **`⌥⌘↑`** & **`⌥⌘F`** → Maximize (respects menu bar & Dock)
+- **`⌥⌘←`** / **`⌥⌘→`** → Snap Left / Right; repeat-press cycles **50% → 66% → 33%**
+- **`⌥⌘↑`** & **`⌥⌘F`** → Maximize (respects menu bar & Dock)
+- **`⌃⌥⌘→`** / **`⌃⌥⌘←`** → Throw focused window to the next / previous display (or next / previous macOS Desktop Space when using a single display)
+
+### 6. Instant Text Extractor (`⌘⇧T`)
+Zero-friction offline OCR straight to your clipboard (100% in-memory, never writes screenshots to disk):
+- **`⌘⇧T`** freezes the active screen — drag any region and release to queue Apple Vision OCR (`en-US` + `fr-FR` by default, pre-warmed on the Neural Engine)
+- Shows a spinning Liquid Glass HUD + live menu-bar active job badge while running, and supports queueing multiple extractions back-to-back (all results also land in Clipboard History)
+
+### 7. Awake (Keep-Awake)
+Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion`:
+- Choose **Indefinitely**, **30 Minutes**, **1 Hour**, or **2 Hours** from the **Awake** submenu (menu bar icon switches to a coffee cup while active and displays remaining time)
 
 ## First-Time Setup
 

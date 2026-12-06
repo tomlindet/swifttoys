@@ -11,6 +11,7 @@ public final class WindowManagerTool {
     private var config: WindowManagerConfig
     private var hotKeys: [HotKey] = []
     private var hasPromptedAccessibility = false
+    private var isSpaceMoveInFlight = false
 
     public init(config: WindowManagerConfig) {
         self.config = config
@@ -82,17 +83,61 @@ public final class WindowManagerTool {
             return
         }
 
-        guard let currentFrame = readWindowFrame(windowElement),
-              let screen = targetScreen(for: currentFrame) else {
+        guard let currentFrame = readWindowFrame(windowElement) else {
             return
         }
 
-        let target = WindowLayout.targetFrame(
-            for: action,
-            in: screen.visibleFrame,
-            currentWindowFrame: currentFrame
-        )
-        applyWindowFrame(target, to: windowElement, appElement: appElement)
+        let screens = allScreensAX()
+        guard !screens.isEmpty else { return }
+
+        let target: CGRect
+        switch action {
+        case .nextDisplay:
+            if screens.count >= 2,
+               let moved = WindowLayout.frameForDisplayMove(
+                   currentWindowFrame: currentFrame,
+                   screens: screens,
+                   direction: 1
+               ) {
+                target = moved
+            } else {
+                moveWindowToAdjacentDesktop(windowElement: windowElement, appElement: appElement, direction: 1)
+                return
+            }
+
+        case .previousDisplay:
+            if screens.count >= 2,
+               let moved = WindowLayout.frameForDisplayMove(
+                   currentWindowFrame: currentFrame,
+                   screens: screens,
+                   direction: -1
+               ) {
+                target = moved
+            } else {
+                moveWindowToAdjacentDesktop(windowElement: windowElement, appElement: appElement, direction: -1)
+                return
+            }
+
+        case .nextDesktop:
+            moveWindowToAdjacentDesktop(windowElement: windowElement, appElement: appElement, direction: 1)
+            return
+
+        case .previousDesktop:
+            moveWindowToAdjacentDesktop(windowElement: windowElement, appElement: appElement, direction: -1)
+            return
+
+        default:
+            guard let screen = WindowLayout.screenContaining(windowFrame: currentFrame, screens: screens) else {
+                return
+            }
+            target = WindowLayout.targetFrame(
+                for: action,
+                in: screen.visibleFrame,
+                currentWindowFrame: currentFrame,
+                cycleFractions: config.cycleFractions
+            )
+        }
+        applyWindowFrame(target, from: currentFrame, to: windowElement, appElement: appElement)
     }
 
     // MARK: - Accessibility Helpers
@@ -139,22 +184,140 @@ public final class WindowManagerTool {
         return CGRect(origin: origin, size: size)
     }
 
-    private func targetScreen(for windowFrame: CGRect) -> ScreenBoundsAX? {
+    private func allScreensAX() -> [ScreenBoundsAX] {
         let nsScreens = NSScreen.screens
-        guard !nsScreens.isEmpty else { return nil }
+        guard !nsScreens.isEmpty else { return [] }
         let primaryScreen = nsScreens.first(where: { $0.frame.origin == .zero }) ?? nsScreens[0]
         let primaryHeight = primaryScreen.frame.height
 
-        let axScreens = nsScreens.map { screen in
+        return nsScreens.map { screen in
             ScreenBoundsAX(
                 frame: WindowLayout.appKitToAX(screen.frame, primaryScreenHeight: primaryHeight),
                 visibleFrame: WindowLayout.appKitToAX(screen.visibleFrame, primaryScreenHeight: primaryHeight)
             )
         }
-        return WindowLayout.screenContaining(windowFrame: windowFrame, screens: axScreens)
     }
 
-    private func applyWindowFrame(_ target: CGRect, to windowElement: AXUIElement, appElement: AXUIElement) {
+    // MARK: - Move Window Across macOS Desktops (Spaces) Without Disabling SIP
+
+    private func moveWindowToAdjacentDesktop(
+        windowElement: AXUIElement,
+        appElement: AXUIElement,
+        direction: Int
+    ) {
+        guard !isSpaceMoveInFlight else { return }
+        isSpaceMoveInFlight = true
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            defer { self.isSpaceMoveInFlight = false }
+
+            // Wait briefly for physical Option/Command/Shift modifiers from the triggering hotkey
+            // to be released so Mission Control sees a clean Control + Arrow shortcut.
+            let deadline = Date().addingTimeInterval(0.45)
+            while Date() < deadline {
+                let held = NSEvent.modifierFlags.intersection([.option, .command, .shift])
+                if held.isEmpty { break }
+                try? await Task.sleep(nanoseconds: 15_000_000)
+            }
+
+            guard let frame = self.readWindowFrame(windowElement),
+                  let grabPoint = self.findSafeTitleBarPoint(for: frame, appElement: appElement) else {
+                return
+            }
+
+            let savedCursorCG = Self.currentCursorPointCG()
+
+            await Task.detached(priority: .userInitiated) {
+                Self.performSpaceDrag(at: grabPoint, direction: direction, restoreCursorTo: savedCursorCG)
+            }.value
+        }
+    }
+
+    private func findSafeTitleBarPoint(for frame: CGRect, appElement: AXUIElement) -> CGPoint? {
+        let candidates = WindowLayout.titleBarCandidatePoints(for: frame)
+        guard !candidates.isEmpty else { return nil }
+
+        let interactiveRoles: Set<String> = [
+            kAXButtonRole as String,
+            kAXRadioButtonRole as String,
+            kAXCheckBoxRole as String,
+            kAXPopUpButtonRole as String,
+            kAXMenuButtonRole as String,
+            kAXTextFieldRole as String,
+            "AXTabButton"
+        ]
+
+        for point in candidates {
+            var hitElement: AXUIElement?
+            let err = AXUIElementCopyElementAtPosition(appElement, Float(point.x), Float(point.y), &hitElement)
+            if err == .success, let hitElement {
+                var roleRef: CFTypeRef?
+                if AXUIElementCopyAttributeValue(hitElement, kAXRoleAttribute as CFString, &roleRef) == .success,
+                   let role = roleRef as? String,
+                   interactiveRoles.contains(role) {
+                    continue
+                }
+            }
+            return point
+        }
+        return candidates[0]
+    }
+
+    private static func currentCursorPointCG() -> CGPoint {
+        let nsPoint = NSEvent.mouseLocation
+        let primaryScreen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+        let primaryHeight = primaryScreen?.frame.height ?? 900
+        return CGPoint(x: nsPoint.x, y: primaryHeight - nsPoint.y)
+    }
+
+    private nonisolated static func performSpaceDrag(
+        at grabPoint: CGPoint,
+        direction: Int,
+        restoreCursorTo originalCursor: CGPoint
+    ) {
+        let source = CGEventSource(stateID: .privateState)
+        let draggedPoint = CGPoint(x: grabPoint.x + 1, y: grabPoint.y)
+
+        // 1. Move cursor to title bar, press and start micro-drag so WindowServer grabs the window
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: grabPoint, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        usleep(12_000)
+
+        CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: grabPoint, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        usleep(20_000)
+
+        CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: draggedPoint, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        usleep(45_000)
+
+        // 2. Trigger Mission Control Space switch (Control + Right/Left Arrow) while holding the window
+        let arrowKeyCode: CGKeyCode = direction >= 0 ? 124 : 123 // kVK_RightArrow : kVK_LeftArrow
+        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: arrowKeyCode, keyDown: true)
+        keyDown?.flags = .maskControl
+        keyDown?.post(tap: .cghidEventTap)
+        usleep(25_000)
+
+        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: arrowKeyCode, keyDown: false)
+        keyUp?.flags = .maskControl
+        keyUp?.post(tap: .cghidEventTap)
+
+        // 3. Wait for Space transition to latch, release the window, and restore cursor
+        usleep(280_000)
+        CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: draggedPoint, mouseButton: .left)?
+            .post(tap: .cghidEventTap)
+        usleep(15_000)
+
+        CGWarpMouseCursorPosition(originalCursor)
+    }
+
+    private func applyWindowFrame(
+        _ target: CGRect,
+        from current: CGRect,
+        to windowElement: AXUIElement,
+        appElement: AXUIElement
+    ) {
         // Temporarily disable AXEnhancedUserInterface (used by Electron/Chromium apps) during resize
         // so animated accessibility layout passes don't fight the new frame.
         var enhancedRef: CFTypeRef?
@@ -174,12 +337,17 @@ public final class WindowManagerTool {
             }
         }
 
-        // Set size -> position -> size so macOS respects target bounds cleanly when shrinking
-        // into a half-screen or moving across monitors with different sizes.
-        setSize(target.size, on: windowElement)
-        setPosition(target.origin, on: windowElement)
-        setSize(target.size, on: windowElement)
-        setPosition(target.origin, on: windowElement)
+        // If shrinking, resize first so the window fits before repositioning; otherwise move first.
+        let shrinking = target.width < current.width || target.height < current.height
+        if shrinking {
+            setSize(target.size, on: windowElement)
+            setPosition(target.origin, on: windowElement)
+            setSize(target.size, on: windowElement)
+        } else {
+            setPosition(target.origin, on: windowElement)
+            setSize(target.size, on: windowElement)
+            setPosition(target.origin, on: windowElement)
+        }
     }
 
     private func setPosition(_ origin: CGPoint, on windowElement: AXUIElement) {

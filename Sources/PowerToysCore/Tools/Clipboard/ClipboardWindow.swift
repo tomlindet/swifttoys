@@ -257,11 +257,15 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
     private var visibleEntries: [ClipboardEntry] = []
     private var selectedRowIndex: Int = 0
     private var isShowingPinMenu = false
+    private var activeExtractionCount: Int = 0
 
     private let glassView = NSGlassEffectView()
     private let container = NSView()
     private let tabControl = NSSegmentedControl()
     private let searchField = NSTextField()
+    private let extractionBanner = NSView()
+    private let extractionSpinner = NSProgressIndicator()
+    private let extractionLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(labelWithString: "")
@@ -270,8 +274,9 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
     private let panelWidth: CGFloat = 350
     private let panelHeight: CGFloat = 430
 
-    public init(store: ClipboardStore, anchorPoint: NSPoint) {
+    public init(store: ClipboardStore, anchorPoint: NSPoint, activeExtractionCount: Int = 0) {
         self.store = store
+        self.activeExtractionCount = max(0, activeExtractionCount)
 
         let frame = Self.anchoredFrame(size: NSSize(width: panelWidth, height: panelHeight), near: anchorPoint)
         super.init(
@@ -293,6 +298,7 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
         self.delegate = self
 
         setupUI()
+        updateExtractionBanner()
         reloadData(preserveSelection: false)
     }
 
@@ -370,6 +376,26 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
         divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
         container.addSubview(divider)
 
+        // Live extraction progress banner (shown only while Text Extractor OCR jobs are active)
+        extractionBanner.frame = NSRect(x: 10, y: panelHeight - 107, width: panelWidth - 20, height: 26)
+        extractionBanner.wantsLayer = true
+        extractionBanner.layer?.cornerRadius = 7
+        extractionBanner.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.24).cgColor
+        extractionBanner.isHidden = true
+
+        extractionSpinner.frame = NSRect(x: 8, y: 6, width: 14, height: 14)
+        extractionSpinner.style = .spinning
+        extractionSpinner.controlSize = .small
+        extractionSpinner.isIndeterminate = true
+        extractionSpinner.appearance = NSAppearance(named: .darkAqua)
+        extractionBanner.addSubview(extractionSpinner)
+
+        extractionLabel.frame = NSRect(x: 28, y: 5, width: extractionBanner.bounds.width - 36, height: 16)
+        extractionLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        extractionLabel.textColor = .white
+        extractionBanner.addSubview(extractionLabel)
+        container.addSubview(extractionBanner)
+
         // Scrollable list
         let footerH: CGFloat = 24
         scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 82 - footerH)
@@ -411,6 +437,31 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
 
     public func focusSearch() {
         makeFirstResponder(searchField)
+    }
+
+    public func refreshFromStore() {
+        reloadData(preserveSelection: false)
+    }
+
+    public func setActiveExtractionCount(_ count: Int) {
+        activeExtractionCount = max(0, count)
+        updateExtractionBanner()
+    }
+
+    private func updateExtractionBanner() {
+        let footerH: CGFloat = 24
+        if activeExtractionCount > 0 {
+            extractionLabel.stringValue = activeExtractionCount == 1
+                ? "Extracting text…"
+                : "Extracting text (\(activeExtractionCount) queued)…"
+            extractionBanner.isHidden = false
+            extractionSpinner.startAnimation(nil)
+            scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 114 - footerH)
+        } else {
+            extractionSpinner.stopAnimation(nil)
+            extractionBanner.isHidden = true
+            scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 82 - footerH)
+        }
     }
 
     // MARK: - Data Reload & Selection

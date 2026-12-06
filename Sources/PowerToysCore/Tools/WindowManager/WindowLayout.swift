@@ -12,6 +12,9 @@ public struct ScreenBoundsAX: Equatable {
 }
 
 public enum WindowLayout {
+    public static let snapFractions: [CGFloat] = [0.5, 2.0 / 3.0, 1.0 / 3.0]
+    public static let matchTolerance: CGFloat = 18.0
+
     /// Converts an AppKit screen rect (bottom-left primary origin, +Y up) into
     /// Accessibility / CoreGraphics coordinates (top-left primary origin, +Y down).
     public static func appKitToAX(_ rect: CGRect, primaryScreenHeight: CGFloat) -> CGRect {
@@ -51,11 +54,18 @@ public enum WindowLayout {
         return screens.first
     }
 
-    /// Computes the target AX frame for `action` inside `visibleFrame` (AX coordinates).
-    public static func targetFrame(
+    public static func approximatelyEqual(_ a: CGRect, _ b: CGRect, tolerance: CGFloat = matchTolerance) -> Bool {
+        abs(a.origin.x - b.origin.x) <= tolerance
+            && abs(a.origin.y - b.origin.y) <= tolerance
+            && abs(a.size.width - b.size.width) <= tolerance
+            && abs(a.size.height - b.size.height) <= tolerance
+    }
+
+    /// Computes a fractional half/third/two-thirds frame for directional edge actions.
+    public static func fractionalFrame(
         for action: WindowAction,
-        in visibleFrame: CGRect,
-        currentWindowFrame: CGRect
+        fraction: CGFloat,
+        in visibleFrame: CGRect
     ) -> CGRect {
         let x = visibleFrame.origin.x
         let y = visibleFrame.origin.y
@@ -64,20 +74,47 @@ public enum WindowLayout {
 
         switch action {
         case .leftHalf:
-            let leftW = floor(w / 2.0)
-            return CGRect(x: x, y: y, width: leftW, height: h)
+            let snapW = floor(w * fraction)
+            return CGRect(x: x, y: y, width: snapW, height: h)
 
         case .rightHalf:
-            let leftW = floor(w / 2.0)
-            return CGRect(x: x + leftW, y: y, width: w - leftW, height: h)
+            let complementW = floor(w * (1.0 - fraction))
+            return CGRect(x: x + complementW, y: y, width: w - complementW, height: h)
 
         case .topHalf:
-            let topH = floor(h / 2.0)
-            return CGRect(x: x, y: y, width: w, height: topH)
+            let snapH = floor(h * fraction)
+            return CGRect(x: x, y: y, width: w, height: snapH)
 
         case .bottomHalf:
-            let topH = floor(h / 2.0)
-            return CGRect(x: x, y: y + topH, width: w, height: h - topH)
+            let complementH = floor(h * (1.0 - fraction))
+            return CGRect(x: x, y: y + complementH, width: w, height: h - complementH)
+
+        default:
+            return visibleFrame
+        }
+    }
+
+    /// Computes the target AX frame for `action` inside `visibleFrame` (AX coordinates).
+    /// When `cycleFractions` is true, repeating a directional snap cycles 50% -> 66% -> 33% -> 50%.
+    public static func targetFrame(
+        for action: WindowAction,
+        in visibleFrame: CGRect,
+        currentWindowFrame: CGRect,
+        cycleFractions: Bool = false
+    ) -> CGRect {
+        let x = visibleFrame.origin.x
+        let y = visibleFrame.origin.y
+        let w = visibleFrame.size.width
+        let h = visibleFrame.size.height
+
+        switch action {
+        case .leftHalf, .rightHalf, .topHalf, .bottomHalf:
+            let candidates = snapFractions.map { fractionalFrame(for: action, fraction: $0, in: visibleFrame) }
+            if cycleFractions,
+               let currentIndex = candidates.firstIndex(where: { approximatelyEqual(currentWindowFrame, $0) }) {
+                return candidates[(currentIndex + 1) % candidates.count]
+            }
+            return candidates[0]
 
         case .maximize:
             return CGRect(x: x, y: y, width: w, height: h)
@@ -91,6 +128,90 @@ public enum WindowLayout {
                 width: round(targetW),
                 height: round(targetH)
             )
+
+        case .nextDisplay, .previousDisplay, .nextDesktop, .previousDesktop:
+            return visibleFrame
         }
+    }
+
+    /// Generates safe candidate points along a window's title bar (skipping the left traffic-light buttons)
+    /// for Accessibility title-bar drag detection.
+    public static func titleBarCandidatePoints(for windowFrame: CGRect) -> [CGPoint] {
+        guard windowFrame.width > 40, windowFrame.height > 28 else { return [] }
+        let y = windowFrame.minY + 13
+        let minSafeX = min(windowFrame.maxX - 16, windowFrame.minX + 86)
+        let maxSafeX = max(minSafeX, windowFrame.maxX - 24)
+        if maxSafeX <= minSafeX + 4 {
+            return [CGPoint(x: windowFrame.midX, y: y)]
+        }
+        let span = maxSafeX - minSafeX
+        let ratios: [CGFloat] = [0.5, 0.05, 0.95, 0.25, 0.75]
+        return ratios.map { ratio in
+            CGPoint(x: round(minSafeX + span * ratio), y: round(y))
+        }
+    }
+
+    /// Moves `currentWindowFrame` to the next (`direction > 0`) or previous (`direction < 0`)
+    /// screen ordered left-to-right, preserving maximized or edge-snapped proportions cleanly.
+    public static func frameForDisplayMove(
+        currentWindowFrame: CGRect,
+        screens: [ScreenBoundsAX],
+        direction: Int
+    ) -> CGRect? {
+        guard screens.count >= 2 else { return nil }
+
+        let sorted = screens.sorted { lhs, rhs in
+            if lhs.frame.minX != rhs.frame.minX {
+                return lhs.frame.minX < rhs.frame.minX
+            }
+            return lhs.frame.minY < rhs.frame.minY
+        }
+
+        guard let currentScreen = screenContaining(windowFrame: currentWindowFrame, screens: sorted),
+              let currentIndex = sorted.firstIndex(of: currentScreen) else {
+            return nil
+        }
+
+        let step = direction >= 0 ? 1 : -1
+        let destIndex = (currentIndex + step + sorted.count) % sorted.count
+        let destScreen = sorted[destIndex]
+
+        let srcVis = currentScreen.visibleFrame
+        let dstVis = destScreen.visibleFrame
+
+        // Preserve maximized windows
+        if currentWindowFrame.width >= srcVis.width * 0.95 && currentWindowFrame.height >= srcVis.height * 0.95 {
+            return dstVis
+        }
+
+        // Preserve snapped left/right/top/bottom fractions across displays
+        let snapActions: [WindowAction] = [.leftHalf, .rightHalf, .topHalf, .bottomHalf]
+        for action in snapActions {
+            for fraction in snapFractions {
+                let expected = fractionalFrame(for: action, fraction: fraction, in: srcVis)
+                if approximatelyEqual(currentWindowFrame, expected) {
+                    return fractionalFrame(for: action, fraction: fraction, in: dstVis)
+                }
+            }
+        }
+
+        // Otherwise map proportionally & clamp size cleanly into destination visibleFrame
+        let targetW = min(currentWindowFrame.width, dstVis.width)
+        let targetH = min(currentWindowFrame.height, dstVis.height)
+
+        let srcSlackX = max(1.0, srcVis.width - currentWindowFrame.width)
+        let srcSlackY = max(1.0, srcVis.height - currentWindowFrame.height)
+        let relX = min(max((currentWindowFrame.minX - srcVis.minX) / srcSlackX, 0.0), 1.0)
+        let relY = min(max((currentWindowFrame.minY - srcVis.minY) / srcSlackY, 0.0), 1.0)
+
+        let dstSlackX = max(0.0, dstVis.width - targetW)
+        let dstSlackY = max(0.0, dstVis.height - targetH)
+
+        return CGRect(
+            x: round(dstVis.minX + relX * dstSlackX),
+            y: round(dstVis.minY + relY * dstSlackY),
+            width: round(targetW),
+            height: round(targetH)
+        )
     }
 }

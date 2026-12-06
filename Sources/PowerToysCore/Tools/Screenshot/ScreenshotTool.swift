@@ -5,6 +5,7 @@ import HotKey
 @MainActor
 public final class ScreenshotTool {
     public var onRequestReloadConfig: (() -> ScreenshotConfig)?
+    public var onDidExtractText: ((String) -> Void)?
 
     private var config: ScreenshotConfig
     private var hotKey: HotKey?
@@ -230,6 +231,7 @@ public final class ScreenshotTool {
                         overlayView?.showTransientHUD("No text detected", duration: 1.2)
                     } else {
                         TextRecognizer.copyTextToClipboard(extracted)
+                        self.onDidExtractText?(extracted)
                         self.closeOverlay()
                     }
                 } catch {

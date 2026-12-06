@@ -482,8 +482,13 @@ final class PowerToysTests: XCTestCase {
 
         let wmCfg = PowerToysConfig.default.windowManager
         XCTAssertTrue(wmCfg.enabled)
-        XCTAssertEqual(wmCfg.bindings.map(\.shortcut.displayString), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘F"])
-        XCTAssertEqual(wmCfg.bindings.map(\.action), [.leftHalf, .rightHalf, .maximize, .maximize])
+        XCTAssertTrue(wmCfg.cycleFractions)
+        XCTAssertEqual(wmCfg.bindings.map(\.shortcut.displayString), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘F", "⌃⌥⌘→", "⌃⌥⌘←"])
+        XCTAssertEqual(wmCfg.bindings.map(\.action), [.leftHalf, .rightHalf, .maximize, .maximize, .nextDisplay, .previousDisplay])
+
+        let ocrCfg = PowerToysConfig.default.textExtractor
+        XCTAssertEqual(ocrCfg.shortcut.displayString, "⇧⌘T")
+        XCTAssertEqual(PowerToysConfig.default.awake.defaultDurationMinutes, 60)
     }
 
     func testSecretsVaultEncryptionAADTamperAndPermissions() throws {
@@ -623,5 +628,186 @@ final class PowerToysTests: XCTestCase {
         XCTAssertEqual(left.height, secondaryVisibleAX.height)
         XCTAssertEqual(right.height, secondaryVisibleAX.height)
         XCTAssertEqual(maxRect, secondaryVisibleAX)
+    }
+
+    func testWindowSnapRepeatCyclingAndDisplayThrow() {
+        let screen1 = ScreenBoundsAX(
+            frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            visibleFrame: CGRect(x: 0, y: 25, width: 1440, height: 815)
+        )
+        let screen2 = ScreenBoundsAX(
+            frame: CGRect(x: 1440, y: 0, width: 1920, height: 1080),
+            visibleFrame: CGRect(x: 1440, y: 25, width: 1920, height: 1055)
+        )
+
+        // Repeat-press leftHalf cycles 50% (720) -> 66% (960) -> 33% (480) -> 50% (720)
+        let initial = CGRect(x: 100, y: 100, width: 500, height: 400)
+        let l50 = WindowLayout.targetFrame(for: .leftHalf, in: screen1.visibleFrame, currentWindowFrame: initial, cycleFractions: true)
+        XCTAssertEqual(l50, CGRect(x: 0, y: 25, width: 720, height: 815))
+
+        let l66 = WindowLayout.targetFrame(for: .leftHalf, in: screen1.visibleFrame, currentWindowFrame: l50, cycleFractions: true)
+        XCTAssertEqual(l66, CGRect(x: 0, y: 25, width: 960, height: 815))
+
+        let l33 = WindowLayout.targetFrame(for: .leftHalf, in: screen1.visibleFrame, currentWindowFrame: l66, cycleFractions: true)
+        XCTAssertEqual(l33, CGRect(x: 0, y: 25, width: 480, height: 815))
+
+        let lWrap = WindowLayout.targetFrame(for: .leftHalf, in: screen1.visibleFrame, currentWindowFrame: l33, cycleFractions: true)
+        XCTAssertEqual(lWrap, l50)
+
+        // Repeat-press rightHalf stays flush with right edge across 50% -> 66% -> 33%
+        let r50 = WindowLayout.targetFrame(for: .rightHalf, in: screen1.visibleFrame, currentWindowFrame: initial, cycleFractions: true)
+        let r66 = WindowLayout.targetFrame(for: .rightHalf, in: screen1.visibleFrame, currentWindowFrame: r50, cycleFractions: true)
+        let r33 = WindowLayout.targetFrame(for: .rightHalf, in: screen1.visibleFrame, currentWindowFrame: r66, cycleFractions: true)
+        XCTAssertEqual(r50.maxX, screen1.visibleFrame.maxX)
+        XCTAssertEqual(r66.maxX, screen1.visibleFrame.maxX)
+        XCTAssertEqual(r33.maxX, screen1.visibleFrame.maxX)
+        XCTAssertEqual(r50.width, 720)
+        XCTAssertEqual(r66.width, 960)
+        XCTAssertEqual(r33.width, 480)
+
+        // Throwing a left-66% snapped window to display 2 preserves left-66% proportion on display 2
+        let screens = [screen2, screen1] // intentionally unsorted to test left-to-right ordering
+        let movedSnap = WindowLayout.frameForDisplayMove(currentWindowFrame: l66, screens: screens, direction: 1)
+        XCTAssertEqual(movedSnap, CGRect(x: 1440, y: 25, width: 1280, height: 1055))
+
+        // Throwing a maximized window from display 2 back to display 1 keeps it maximized
+        let movedMax = WindowLayout.frameForDisplayMove(currentWindowFrame: screen2.visibleFrame, screens: screens, direction: -1)
+        XCTAssertEqual(movedMax, screen1.visibleFrame)
+
+        // Single display returns nil
+        XCTAssertNil(WindowLayout.frameForDisplayMove(currentWindowFrame: l50, screens: [screen1], direction: 1))
+    }
+
+    func testTextExtractorToastSummary() {
+        let empty = TextExtractorSummary.toastMessage(for: "   \n ")
+        XCTAssertEqual(empty.message, "No text detected")
+
+        let single = TextExtractorSummary.toastMessage(for: "Hello World")
+        XCTAssertEqual(single.message, "Copied 11 chars")
+
+        let multi = TextExtractorSummary.toastMessage(for: "Line one\nLine two")
+        XCTAssertEqual(multi.message, "Copied 2 lines (17 chars)")
+
+        let queued = TextExtractorSummary.toastMessage(for: "Hello", remainingQueued: 2)
+        XCTAssertEqual(queued.message, "Copied 5 chars · 2 queued…")
+
+        XCTAssertEqual(TextExtractorSummary.inProgressMessage(activeCount: 1), "Extracting text…")
+        XCTAssertEqual(TextExtractorSummary.inProgressMessage(activeCount: 3), "Extracting text (3 queued)…")
+    }
+
+    @MainActor
+    func testTextExtractionQueueFIFOAndActiveCounts() async throws {
+        let cs = CGColorSpace(name: CGColorSpace.sRGB)!
+        let ctx = try XCTUnwrap(CGContext(
+            data: nil,
+            width: 16,
+            height: 16,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        let img = try XCTUnwrap(ctx.makeImage())
+
+        actor Counter {
+            var next = 0
+            func take() -> Int {
+                next += 1
+                return next
+            }
+        }
+        let counter = Counter()
+
+        var observedCounts: [Int] = []
+        var completedTexts: [String] = []
+        let expectation = XCTestExpectation(description: "Both queued extractions complete")
+        expectation.expectedFulfillmentCount = 2
+
+        let queue = TextExtractionQueue { _ in
+            let id = await counter.take()
+            try? await Task.sleep(nanoseconds: 25_000_000)
+            return "result-\(id)"
+        }
+        queue.onActiveCountChanged = { count in
+            observedCounts.append(count)
+        }
+        queue.onJobCompleted = { result, _ in
+            if case .success(let text) = result {
+                completedTexts.append(text)
+            }
+            expectation.fulfill()
+        }
+
+        queue.enqueue(img)
+        queue.enqueue(img)
+        XCTAssertEqual(queue.activeCount, 2)
+
+        await fulfillment(of: [expectation], timeout: 2.0)
+        XCTAssertEqual(queue.activeCount, 0)
+        XCTAssertEqual(completedTexts, ["result-1", "result-2"])
+        XCTAssertEqual(observedCounts, [1, 2, 1, 0])
+    }
+
+    func testTitleBarCandidatePointsAvoidTrafficLights() {
+        let frame = CGRect(x: 100, y: 50, width: 800, height: 600)
+        let points = WindowLayout.titleBarCandidatePoints(for: frame)
+        XCTAssertFalse(points.isEmpty)
+        for pt in points {
+            XCTAssertGreaterThanOrEqual(pt.x, frame.minX + 86)
+            XCTAssertLessThanOrEqual(pt.x, frame.maxX - 24)
+            XCTAssertEqual(pt.y, frame.minY + 13)
+        }
+    }
+
+    @MainActor
+    func testAwakeToolLifecycleAndExpiry() {
+        final class MockPowerBackend: PowerAssertionBackend {
+            var acquireCount = 0
+            var releaseCount = 0
+            var isHolding = false
+            func acquire(keepDisplayAwake: Bool, reason: String) -> Bool {
+                acquireCount += 1
+                isHolding = true
+                return true
+            }
+            func release() {
+                if isHolding {
+                    releaseCount += 1
+                    isHolding = false
+                }
+            }
+        }
+
+        let backend = MockPowerBackend()
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let awake = AwakeTool(config: AwakeConfig(defaultDurationMinutes: 60), backend: backend, nowProvider: { now })
+
+        XCTAssertFalse(awake.isActive)
+        XCTAssertEqual(awake.mode, .off)
+
+        awake.activateIndefinitely()
+        XCTAssertTrue(awake.isActive)
+        XCTAssertEqual(awake.mode, .indefinite)
+        XCTAssertEqual(awake.mode.statusSummary(now: now), "Indefinitely")
+        XCTAssertEqual(backend.acquireCount, 1)
+
+        awake.activate(forMinutes: 90)
+        XCTAssertEqual(awake.mode.statusSummary(now: now), "1h 30m left")
+        now.addTimeInterval(45 * 60)
+        XCTAssertEqual(awake.mode.statusSummary(now: now), "45m left")
+
+        // Past expiry -> checkExpiration releases assertion cleanly
+        now.addTimeInterval(46 * 60)
+        awake.checkExpiration()
+        XCTAssertFalse(awake.isActive)
+        XCTAssertEqual(awake.mode, .off)
+        XCTAssertFalse(backend.isHolding)
+
+        // toggleDefault activates for defaultDurationMinutes (60) then turns off
+        awake.toggleDefault()
+        XCTAssertTrue(awake.isActive)
+        XCTAssertEqual(awake.mode.statusSummary(now: now), "1h left")
+        awake.toggleDefault()
+        XCTAssertFalse(awake.isActive)
     }
 }

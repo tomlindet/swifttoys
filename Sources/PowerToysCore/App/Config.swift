@@ -534,6 +534,10 @@ public enum WindowAction: String, Codable, Equatable, CaseIterable {
     case bottomHalf
     case maximize
     case center
+    case nextDisplay
+    case previousDisplay
+    case nextDesktop
+    case previousDesktop
 
     public var displayName: String {
         switch self {
@@ -543,6 +547,10 @@ public enum WindowAction: String, Codable, Equatable, CaseIterable {
         case .bottomHalf: return "Bottom Half"
         case .maximize: return "Maximize"
         case .center: return "Center"
+        case .nextDisplay: return "Next Display"
+        case .previousDisplay: return "Previous Display"
+        case .nextDesktop: return "Next Desktop (Space)"
+        case .previousDesktop: return "Previous Desktop (Space)"
         }
     }
 }
@@ -559,30 +567,102 @@ public struct WindowBindingConfig: Codable, Equatable {
 
 public struct WindowManagerConfig: Codable, Equatable {
     public var enabled: Bool
+    public var cycleFractions: Bool
     public var bindings: [WindowBindingConfig]
 
     public static let `default` = WindowManagerConfig(
         enabled: true,
+        cycleFractions: true,
         bindings: [
             WindowBindingConfig(action: .leftHalf, shortcut: ShortcutConfig(key: "left", modifiers: ["option", "command"])),
             WindowBindingConfig(action: .rightHalf, shortcut: ShortcutConfig(key: "right", modifiers: ["option", "command"])),
             WindowBindingConfig(action: .maximize, shortcut: ShortcutConfig(key: "up", modifiers: ["option", "command"])),
-            WindowBindingConfig(action: .maximize, shortcut: ShortcutConfig(key: "f", modifiers: ["option", "command"]))
+            WindowBindingConfig(action: .maximize, shortcut: ShortcutConfig(key: "f", modifiers: ["option", "command"])),
+            WindowBindingConfig(action: .nextDisplay, shortcut: ShortcutConfig(key: "right", modifiers: ["control", "option", "command"])),
+            WindowBindingConfig(action: .previousDisplay, shortcut: ShortcutConfig(key: "left", modifiers: ["control", "option", "command"]))
         ]
     )
 
     public init(
         enabled: Bool = true,
+        cycleFractions: Bool = true,
         bindings: [WindowBindingConfig] = WindowManagerConfig.default.bindings
     ) {
         self.enabled = enabled
+        self.cycleFractions = cycleFractions
         self.bindings = bindings
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.enabled = try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? Self.default.enabled
+        self.cycleFractions = try container.decodeIfPresent(Bool.self, forKey: .cycleFractions) ?? Self.default.cycleFractions
         self.bindings = try container.decodeIfPresent([WindowBindingConfig].self, forKey: .bindings) ?? Self.default.bindings
+    }
+}
+
+public struct TextExtractorConfig: Codable, Equatable {
+    public var shortcut: ShortcutConfig
+    public var dimOpacity: CGFloat
+    public var languages: [String]
+    public var fastMode: Bool
+
+    public static let `default` = TextExtractorConfig(
+        shortcut: ShortcutConfig(key: "t", modifiers: ["command", "shift"]),
+        dimOpacity: 0.35,
+        languages: ["en-US", "fr-FR"],
+        fastMode: false
+    )
+
+    public init(
+        shortcut: ShortcutConfig = ShortcutConfig(key: "t", modifiers: ["command", "shift"]),
+        dimOpacity: CGFloat = 0.35,
+        languages: [String] = ["en-US", "fr-FR"],
+        fastMode: Bool = false
+    ) {
+        self.shortcut = shortcut
+        self.dimOpacity = min(max(dimOpacity, 0.05), 0.9)
+        self.languages = languages
+        self.fastMode = fastMode
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        let rawOpacity = try container.decodeIfPresent(CGFloat.self, forKey: .dimOpacity) ?? Self.default.dimOpacity
+        self.dimOpacity = min(max(rawOpacity, 0.05), 0.9)
+        self.languages = try container.decodeIfPresent([String].self, forKey: .languages) ?? Self.default.languages
+        self.fastMode = try container.decodeIfPresent(Bool.self, forKey: .fastMode) ?? Self.default.fastMode
+    }
+}
+
+public struct AwakeConfig: Codable, Equatable {
+    public var defaultDurationMinutes: Int
+    public var keepDisplayAwake: Bool
+    public var shortcut: ShortcutConfig?
+
+    public static let `default` = AwakeConfig(
+        defaultDurationMinutes: 60,
+        keepDisplayAwake: true,
+        shortcut: nil
+    )
+
+    public init(
+        defaultDurationMinutes: Int = 60,
+        keepDisplayAwake: Bool = true,
+        shortcut: ShortcutConfig? = nil
+    ) {
+        self.defaultDurationMinutes = min(max(defaultDurationMinutes, 0), 1440)
+        self.keepDisplayAwake = keepDisplayAwake
+        self.shortcut = shortcut
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawMin = try container.decodeIfPresent(Int.self, forKey: .defaultDurationMinutes) ?? Self.default.defaultDurationMinutes
+        self.defaultDurationMinutes = min(max(rawMin, 0), 1440)
+        self.keepDisplayAwake = try container.decodeIfPresent(Bool.self, forKey: .keepDisplayAwake) ?? Self.default.keepDisplayAwake
+        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
     }
 }
 
@@ -592,13 +672,17 @@ public struct PowerToysConfig: Codable, Equatable {
     public var colorPicker: ColorPickerConfig
     public var secrets: SecretsConfig
     public var windowManager: WindowManagerConfig
+    public var textExtractor: TextExtractorConfig
+    public var awake: AwakeConfig
 
     public static let `default` = PowerToysConfig(
         screenshot: .default,
         clipboard: .default,
         colorPicker: .default,
         secrets: .default,
-        windowManager: .default
+        windowManager: .default,
+        textExtractor: .default,
+        awake: .default
     )
 
     public init(
@@ -606,13 +690,17 @@ public struct PowerToysConfig: Codable, Equatable {
         clipboard: ClipboardConfig = .default,
         colorPicker: ColorPickerConfig = .default,
         secrets: SecretsConfig = .default,
-        windowManager: WindowManagerConfig = .default
+        windowManager: WindowManagerConfig = .default,
+        textExtractor: TextExtractorConfig = .default,
+        awake: AwakeConfig = .default
     ) {
         self.screenshot = screenshot
         self.clipboard = clipboard
         self.colorPicker = colorPicker
         self.secrets = secrets
         self.windowManager = windowManager
+        self.textExtractor = textExtractor
+        self.awake = awake
     }
 
     public init(from decoder: Decoder) throws {
@@ -622,6 +710,8 @@ public struct PowerToysConfig: Codable, Equatable {
         self.colorPicker = try container.decodeIfPresent(ColorPickerConfig.self, forKey: .colorPicker) ?? .default
         self.secrets = try container.decodeIfPresent(SecretsConfig.self, forKey: .secrets) ?? .default
         self.windowManager = try container.decodeIfPresent(WindowManagerConfig.self, forKey: .windowManager) ?? .default
+        self.textExtractor = try container.decodeIfPresent(TextExtractorConfig.self, forKey: .textExtractor) ?? .default
+        self.awake = try container.decodeIfPresent(AwakeConfig.self, forKey: .awake) ?? .default
     }
 
     public static var defaultConfigURL: URL {
@@ -657,14 +747,35 @@ public struct PowerToysConfig: Codable, Equatable {
         }
         do {
             let data = try Data(contentsOf: url)
-            let decoded = try JSONDecoder().decode(PowerToysConfig.self, from: data)
+            var decoded = try JSONDecoder().decode(PowerToysConfig.self, from: data)
             // Backfill newly added tool sections into existing config file so Open Config shows them
-            if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               rawDict["clipboard"] == nil
-                || rawDict["colorPicker"] == nil
-                || rawDict["secrets"] == nil
-                || rawDict["windowManager"] == nil {
-                try? save(decoded, to: url)
+            if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                let needsBackfill = rawDict["clipboard"] == nil
+                    || rawDict["colorPicker"] == nil
+                    || rawDict["secrets"] == nil
+                    || rawDict["windowManager"] == nil
+                    || rawDict["textExtractor"] == nil
+                    || rawDict["awake"] == nil
+                    || (rawDict["textExtractor"] as? [String: Any])?["languages"] == nil
+
+                // One-time backfill of Next/Previous Display bindings when upgrading from older config
+                if rawDict["textExtractor"] == nil, rawDict["windowManager"] != nil {
+                    let existingActions = Set(decoded.windowManager.bindings.map(\.action))
+                    if !existingActions.contains(.nextDisplay) {
+                        decoded.windowManager.bindings.append(
+                            WindowBindingConfig(action: .nextDisplay, shortcut: ShortcutConfig(key: "right", modifiers: ["control", "option", "command"]))
+                        )
+                    }
+                    if !existingActions.contains(.previousDisplay) {
+                        decoded.windowManager.bindings.append(
+                            WindowBindingConfig(action: .previousDisplay, shortcut: ShortcutConfig(key: "left", modifiers: ["control", "option", "command"]))
+                        )
+                    }
+                }
+
+                if needsBackfill {
+                    try? save(decoded, to: url)
+                }
             }
             return decoded
         } catch {

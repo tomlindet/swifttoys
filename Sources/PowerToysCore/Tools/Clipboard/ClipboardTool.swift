@@ -16,6 +16,7 @@ public final class ClipboardTool {
     private var popupWindow: ClipboardWindow?
     private var previousApp: NSRunningApplication?
     private var hasPromptedAccessibility = false
+    private var activeExtractionCount = 0
 
     public var shortcutDisplayString: String {
         config.shortcut.displayString
@@ -52,6 +53,20 @@ public final class ClipboardTool {
         monitor.markSelfWrite()
     }
 
+    /// Immediately records text extracted by Text Extractor or Screenshot OCR into Clipboard History
+    /// (bypassing the 350ms poll interval so rapid queued extractions are never missed).
+    public func recordExternalText(_ text: String) {
+        monitor.markSelfWrite()
+        store.recordText(text)
+        popupWindow?.refreshFromStore()
+    }
+
+    /// Updates the live OCR extraction banner shown inside the Clipboard popup while jobs are running.
+    public func setActiveExtractionCount(_ count: Int) {
+        activeExtractionCount = max(0, count)
+        popupWindow?.setActiveExtractionCount(activeExtractionCount)
+    }
+
     // MARK: - Hotkey
 
     private func registerHotKey() {
@@ -83,7 +98,7 @@ public final class ClipboardTool {
         }
 
         let anchor = NSEvent.mouseLocation
-        let window = ClipboardWindow(store: store, anchorPoint: anchor)
+        let window = ClipboardWindow(store: store, anchorPoint: anchor, activeExtractionCount: activeExtractionCount)
         window.onSelectEntry = { [weak self] entry, forceRaw in
             self?.pasteEntry(entry, forceRaw: forceRaw)
         }
