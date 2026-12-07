@@ -381,14 +381,14 @@ public struct ClipboardConfig: Codable, Equatable {
     public var ignoreConcealed: Bool
 
     public static let `default` = ClipboardConfig(
-        shortcut: ShortcutConfig(key: "v", modifiers: ["command", "shift"]),
+        shortcut: ShortcutConfig(key: "v", modifiers: ["command", "option"]),
         maxItems: 50,
         trimOnPaste: true,
         ignoreConcealed: true
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "v", modifiers: ["command", "shift"]),
+        shortcut: ShortcutConfig = ShortcutConfig(key: "v", modifiers: ["command", "option"]),
         maxItems: Int = 50,
         trimOnPaste: Bool = true,
         ignoreConcealed: Bool = true
@@ -415,13 +415,13 @@ public struct ColorPickerConfig: Codable, Equatable {
     public var includeHashPrefix: Bool
 
     public static let `default` = ColorPickerConfig(
-        shortcut: ShortcutConfig(key: "c", modifiers: ["command", "option", "shift"]),
+        shortcut: ShortcutConfig(key: "c", modifiers: ["command", "option"]),
         uppercaseHex: true,
         includeHashPrefix: true
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "c", modifiers: ["command", "option", "shift"]),
+        shortcut: ShortcutConfig = ShortcutConfig(key: "c", modifiers: ["command", "option"]),
         uppercaseHex: Bool = true,
         includeHashPrefix: Bool = true
     ) {
@@ -608,14 +608,14 @@ public struct TextExtractorConfig: Codable, Equatable {
     public var fastMode: Bool
 
     public static let `default` = TextExtractorConfig(
-        shortcut: ShortcutConfig(key: "t", modifiers: ["command", "shift"]),
+        shortcut: ShortcutConfig(key: "t", modifiers: ["command", "option"]),
         dimOpacity: 0.35,
         languages: ["en-US", "fr-FR"],
         fastMode: false
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "t", modifiers: ["command", "shift"]),
+        shortcut: ShortcutConfig = ShortcutConfig(key: "t", modifiers: ["command", "option"]),
         dimOpacity: CGFloat = 0.35,
         languages: [String] = ["en-US", "fr-FR"],
         fastMode: Bool = false

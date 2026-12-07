@@ -23,11 +23,11 @@ Fast, native screen capture, annotation, offline OCR, and sticky pinning (inspir
   - **`⌘O`** (or `O`) → offline Apple Vision OCR (auto language detection) straight to clipboard and closes
   - **`⌘P`** → pins the cropped screenshot as an always-on-top floating window (drag to move, scroll to zoom, `⌘C`/`⌘S`, right-click for opacity, `Esc` or double-click to close)
 
-### 2. Clipboard Manager (`⌘⇧V`)
+### 2. Clipboard Manager (`⌥⌘V`)
 Fast Windows-PowerToys/Jumpcut-style clipboard history anchored right next to your mouse pointer:
 - Captures everything copied (text + screenshots/images) up to **50 items** (configurable), automatically ignoring password manager concealed entries
 - **Unmodified `⌘C` / `⌘V`**: zero interference with standard copy/paste
-- **`⌘⇧V` Liquid Glass popup**:
+- **`⌥⌘V` Liquid Glass popup**:
   - **History | Pinned** tabs (`Tab` to toggle)
   - **Type immediately to filter**, `↑`/`↓` to navigate, `Enter` or click to paste and bump back to top of the stack
   - **Trims whitespace & pastes plain text by default**; hold **`⌥`** (`⌥Enter` / `⌥Click`) to paste raw untrimmed text
@@ -35,9 +35,9 @@ Fast Windows-PowerToys/Jumpcut-style clipboard history anchored right next to yo
   - Only permanent pins persist across reboots; unpinned history stays cleanly in memory
   - Displays a live **color swatch dot** next to hex color entries (`#2563EB`)
 
-### 3. Color Picker (`⌘⌥⇧C`)
+### 3. Color Picker (`⌥⌘C`)
 Instant frozen-screen pipette with sRGB color-managed accuracy on Display P3 screens:
-- **`⌘⌥⇧C`** freezes the screen (zero zoom) with a crisp **11×11 zoomed pixel-grid loupe** and live **HEX / RGB / HSL** readout (`← ↑ ↓ →` nudges by 1 exact pixel)
+- **`⌥⌘C`** freezes the screen (zero zoom) with a crisp **11×11 zoomed pixel-grid loupe** and live **HEX / RGB / HSL** readout (`← ↑ ↓ →` nudges by 1 exact pixel)
 - **Click** (or `Enter`/`Space`) locks the color into a compact floating Liquid Glass card
 - **`⌘C`** (or `Enter`) copies **HEX** and closes; click any row (HEX / RGB / HSL) to copy that format; press **`P`** to re-pick; **`Esc`** or Desktop swipe closes
 
@@ -54,9 +54,9 @@ Lightweight Accessibility-based window snapping across single and multi-monitor 
 - **`⌥⌘↑`** & **`⌥⌘F`** → Maximize (respects menu bar & Dock)
 - **`⌃⌥⌘→`** / **`⌃⌥⌘←`** → Throw focused window to the next / previous display (or next / previous macOS Desktop Space when using a single display)
 
-### 6. Instant Text Extractor (`⌘⇧T`)
+### 6. Instant Text Extractor (`⌥⌘T`)
 Zero-friction offline OCR straight to your clipboard (100% in-memory, never writes screenshots to disk):
-- **`⌘⇧T`** freezes the active screen — drag any region and release to queue Apple Vision OCR (`en-US` + `fr-FR` by default, pre-warmed on the Neural Engine)
+- **`⌥⌘T`** freezes the active screen — drag any region and release to queue Apple Vision OCR (`en-US` + `fr-FR` by default, pre-warmed on the Neural Engine)
 - Shows a spinning Liquid Glass HUD + live menu-bar active job badge while running, and supports queueing multiple extractions back-to-back (all results also land in Clipboard History)
 
 ### 7. Awake (Keep-Awake)
@@ -90,7 +90,7 @@ Auto-generated at `~/.config/powertoys/config.json` (open via the menu bar icon)
       "key" : "v",
       "modifiers" : [
         "command",
-        "shift"
+        "option"
       ]
     },
     "trimOnPaste" : true
@@ -101,8 +101,7 @@ Auto-generated at `~/.config/powertoys/config.json` (open via the menu bar icon)
       "key" : "c",
       "modifiers" : [
         "command",
-        "option",
-        "shift"
+        "option"
       ]
     },
     "uppercaseHex" : true

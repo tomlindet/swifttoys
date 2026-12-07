@@ -486,8 +486,10 @@ final class PowerToysTests: XCTestCase {
         XCTAssertEqual(wmCfg.bindings.map(\.shortcut.displayString), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘F", "⌃⌥⌘→", "⌃⌥⌘←"])
         XCTAssertEqual(wmCfg.bindings.map(\.action), [.leftHalf, .rightHalf, .maximize, .maximize, .nextDisplay, .previousDisplay])
 
+        XCTAssertEqual(PowerToysConfig.default.clipboard.shortcut.displayString, "⌥⌘V")
+        XCTAssertEqual(PowerToysConfig.default.colorPicker.shortcut.displayString, "⌥⌘C")
         let ocrCfg = PowerToysConfig.default.textExtractor
-        XCTAssertEqual(ocrCfg.shortcut.displayString, "⇧⌘T")
+        XCTAssertEqual(ocrCfg.shortcut.displayString, "⌥⌘T")
         XCTAssertEqual(PowerToysConfig.default.awake.defaultDurationMinutes, 60)
     }
 
