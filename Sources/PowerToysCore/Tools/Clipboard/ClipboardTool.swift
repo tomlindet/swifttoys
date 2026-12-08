@@ -97,8 +97,7 @@ public final class ClipboardTool {
             previousApp = frontmost
         }
 
-        let anchor = NSEvent.mouseLocation
-        let window = ClipboardWindow(store: store, anchorPoint: anchor, activeExtractionCount: activeExtractionCount)
+        let window = ClipboardWindow(store: store, activeExtractionCount: activeExtractionCount)
         window.onSelectEntry = { [weak self] entry, forceRaw in
             self?.pasteEntry(entry, forceRaw: forceRaw)
         }
@@ -108,8 +107,7 @@ public final class ClipboardTool {
 
         popupWindow = window
         NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-        window.focusSearch()
+        window.presentAnimated()
     }
 
     private func closePopup(restorePreviousApp: Bool) {

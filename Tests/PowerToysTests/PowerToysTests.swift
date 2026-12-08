@@ -812,4 +812,53 @@ final class PowerToysTests: XCTestCase {
         awake.toggleDefault()
         XCTAssertFalse(awake.isActive)
     }
+
+    func testClipboardWindowLayoutCenteringAndSavedOriginPersistence() {
+        let primaryVisible = NSRect(x: 0, y: 50, width: 1440, height: 825)
+        let secondaryVisible = NSRect(x: 1440, y: 0, width: 1920, height: 1055)
+        let winSize = NSSize(width: 456, height: 500)
+        let pad: CGFloat = 24
+
+        // Default frame is horizontally centered on the active screen
+        let centered = ClipboardWindowLayout.defaultFrame(
+            windowSize: winSize,
+            visibleFrame: primaryVisible,
+            padding: pad
+        )
+        XCTAssertEqual(centered.midX, primaryVisible.midX, accuracy: 1.0)
+        XCTAssertGreaterThanOrEqual(centered.minY + pad, primaryVisible.minY + 10)
+        XCTAssertLessThanOrEqual(centered.maxY - pad, primaryVisible.maxY - 10)
+
+        // Saved dragged origin on a connected display is restored cleanly
+        let draggedOrigin = NSPoint(x: 1800, y: 300)
+        let restored = ClipboardWindowLayout.resolvedFrame(
+            windowSize: winSize,
+            savedOrigin: draggedOrigin,
+            screenVisibleFrames: [primaryVisible, secondaryVisible],
+            activeVisibleFrame: primaryVisible,
+            padding: pad
+        )
+        XCTAssertEqual(restored.origin, draggedOrigin)
+
+        // Saved origin on a disconnected monitor falls back to Spotlight-centered default on active display
+        let disconnectedOrigin = NSPoint(x: 4200, y: 400)
+        let fallback = ClipboardWindowLayout.resolvedFrame(
+            windowSize: winSize,
+            savedOrigin: disconnectedOrigin,
+            screenVisibleFrames: [primaryVisible],
+            activeVisibleFrame: primaryVisible,
+            padding: pad
+        )
+        XCTAssertEqual(fallback, centered)
+
+        // Persistence round-trip via isolated UserDefaults suite
+        let suiteName = "PowerToysTests.ClipboardLayout.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        XCTAssertNil(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults))
+        ClipboardWindowLayout.saveOrigin(NSPoint(x: 412.4, y: 277.6), defaults: defaults)
+        XCTAssertEqual(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults), NSPoint(x: 412, y: 278))
+        ClipboardWindowLayout.clearSavedOrigin(defaults: defaults)
+        XCTAssertNil(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults))
+    }
 }

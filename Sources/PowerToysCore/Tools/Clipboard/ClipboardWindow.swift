@@ -6,6 +6,251 @@ private enum ClipboardTab {
     case pinned
 }
 
+/// Pure positioning logic for the Clipboard panel (Spotlight-centered default + persisted dragged origin).
+public enum ClipboardWindowLayout {
+    private static let originXKey = "PowerToys.ClipboardWindow.savedOriginX"
+    private static let originYKey = "PowerToys.ClipboardWindow.savedOriginY"
+    private static let hasSavedKey = "PowerToys.ClipboardWindow.hasSavedPosition"
+
+    /// Default Spotlight-like placement: horizontally centered on the active screen,
+    /// with the visible search bar sitting ~18% down from the top of the visible frame.
+    public static func defaultFrame(
+        windowSize: NSSize,
+        visibleFrame: NSRect,
+        padding: CGFloat = LiquidGlassStyle.windowPadding
+    ) -> NSRect {
+        let visibleContentHeight = windowSize.height - padding * 2
+        let topInset = max(36, round(visibleFrame.height * 0.16))
+        let contentTopY = visibleFrame.maxY - topInset
+        let contentOriginY = contentTopY - visibleContentHeight
+
+        let x = visibleFrame.midX - windowSize.width / 2
+        let y = contentOriginY - padding
+        return clampedFrame(
+            origin: NSPoint(x: x, y: y),
+            windowSize: windowSize,
+            visibleFrame: visibleFrame,
+            padding: padding
+        )
+    }
+
+    /// Resolves the window frame, restoring a saved user-dragged origin if it belongs to a connected screen,
+    /// or falling back to the Spotlight-centered default on the active screen.
+    public static func resolvedFrame(
+        windowSize: NSSize,
+        savedOrigin: NSPoint?,
+        screenVisibleFrames: [NSRect],
+        activeVisibleFrame: NSRect,
+        padding: CGFloat = LiquidGlassStyle.windowPadding
+    ) -> NSRect {
+        if let saved = savedOrigin {
+            let contentCenter = NSPoint(
+                x: saved.x + windowSize.width / 2,
+                y: saved.y + windowSize.height / 2
+            )
+            if let matchingVisible = screenVisibleFrames.first(where: { $0.insetBy(dx: -80, dy: -80).contains(contentCenter) }) {
+                return clampedFrame(
+                    origin: saved,
+                    windowSize: windowSize,
+                    visibleFrame: matchingVisible,
+                    padding: padding
+                )
+            }
+        }
+        return defaultFrame(windowSize: windowSize, visibleFrame: activeVisibleFrame, padding: padding)
+    }
+
+    /// Clamps the window frame so its visible glass content stays comfortably inside `visibleFrame`.
+    public static func clampedFrame(
+        origin: NSPoint,
+        windowSize: NSSize,
+        visibleFrame: NSRect,
+        padding: CGFloat = LiquidGlassStyle.windowPadding
+    ) -> NSRect {
+        let margin: CGFloat = 10
+        let minX = visibleFrame.minX + margin - padding
+        let maxX = visibleFrame.maxX - margin - windowSize.width + padding
+        let minY = visibleFrame.minY + margin - padding
+        let maxY = visibleFrame.maxY - margin - windowSize.height + padding
+
+        let clampedX = minX <= maxX ? max(minX, min(origin.x, maxX)) : minX
+        let clampedY = minY <= maxY ? max(minY, min(origin.y, maxY)) : minY
+        return NSRect(x: round(clampedX), y: round(clampedY), width: windowSize.width, height: windowSize.height)
+    }
+
+    public static func loadSavedOrigin(defaults: UserDefaults = .standard) -> NSPoint? {
+        guard defaults.bool(forKey: hasSavedKey) else { return nil }
+        let x = defaults.double(forKey: originXKey)
+        let y = defaults.double(forKey: originYKey)
+        return NSPoint(x: x, y: y)
+    }
+
+    public static func saveOrigin(_ origin: NSPoint, defaults: UserDefaults = .standard) {
+        defaults.set(Double(round(origin.x)), forKey: originXKey)
+        defaults.set(Double(round(origin.y)), forKey: originYKey)
+        defaults.set(true, forKey: hasSavedKey)
+    }
+
+    public static func clearSavedOrigin(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: originXKey)
+        defaults.removeObject(forKey: originYKey)
+        defaults.set(false, forKey: hasSavedKey)
+    }
+}
+
+/// Compact capsule tab switcher tucked cleanly into the trailing end of the Spotlight search pill.
+private final class ClipboardModeCapsuleView: NSView {
+    var onSelectTab: ((ClipboardTab) -> Void)?
+
+    private let trackView = NSView()
+    private let activePillView = NSView()
+    private let historyButton = NSButton()
+    private let pinnedButton = NSButton()
+
+    private(set) var selectedTab: ClipboardTab = .history
+    private var pinnedCount: Int = 0
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        setupViews()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    private func setupViews() {
+        trackView.wantsLayer = true
+        addSubview(trackView)
+
+        activePillView.wantsLayer = true
+        trackView.addSubview(activePillView)
+
+        configureSegmentButton(historyButton, title: "History", action: #selector(selectHistory))
+        configureSegmentButton(pinnedButton, title: "Pinned", action: #selector(selectPinned))
+        trackView.addSubview(historyButton)
+        trackView.addSubview(pinnedButton)
+
+        updateAppearance(animated: false)
+    }
+
+    private func configureSegmentButton(_ button: NSButton, title: String, action: Selector) {
+        button.title = title
+        button.isBordered = false
+        button.bezelStyle = .regularSquare
+        button.setButtonType(.momentaryChange)
+        button.refusesFirstResponder = true
+        button.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
+        button.alignment = .center
+        button.target = self
+        button.action = action
+    }
+
+    func setSelectedTab(_ tab: ClipboardTab, animated: Bool) {
+        selectedTab = tab
+        updateAppearance(animated: animated)
+    }
+
+    func setPinnedCount(_ count: Int) {
+        pinnedCount = max(0, count)
+        pinnedButton.title = pinnedCount > 0 ? "Pinned \(pinnedCount)" : "Pinned"
+        needsLayout = true
+    }
+
+    override var fittingSize: NSSize {
+        let historyW: CGFloat = 58
+        let pinnedText = pinnedButton.title as NSString
+        let pinnedTextW = ceil(pinnedText.size(withAttributes: [.font: NSFont.systemFont(ofSize: 11.5, weight: .medium)]).width)
+        let pinnedW = max(58, pinnedTextW + 18)
+        return NSSize(width: historyW + pinnedW + 6, height: 30)
+    }
+
+    override func layout() {
+        super.layout()
+        let h = bounds.height
+        let w = bounds.width
+        trackView.frame = bounds
+        trackView.layer?.cornerRadius = h / 2
+
+        let inset: CGFloat = 2
+        let historyW: CGFloat = 58
+        let pinnedW = max(44, w - inset * 2 - historyW)
+
+        historyButton.frame = NSRect(x: inset, y: inset, width: historyW, height: h - inset * 2)
+        pinnedButton.frame = NSRect(x: inset + historyW, y: inset, width: pinnedW, height: h - inset * 2)
+
+        let targetFrame = (selectedTab == .history) ? historyButton.frame : pinnedButton.frame
+        activePillView.frame = targetFrame
+        activePillView.layer?.cornerRadius = targetFrame.height / 2
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateAppearance(animated: Bool) {
+        updateColors()
+        let targetFrame = (selectedTab == .history) ? historyButton.frame : pinnedButton.frame
+        if animated && !targetFrame.isEmpty {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.16
+                ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                activePillView.animator().frame = targetFrame
+            }
+        } else {
+            needsLayout = true
+        }
+    }
+
+    private func updateColors() {
+        trackView.layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(0.065),
+            for: self
+        )
+        activePillView.layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(0.14),
+            for: self
+        )
+        setButtonStyle(historyButton, selected: selectedTab == .history)
+        setButtonStyle(pinnedButton, selected: selectedTab == .pinned)
+    }
+
+    private func setButtonStyle(_ button: NSButton, selected: Bool) {
+        let color: NSColor = selected ? .labelColor : .secondaryLabelColor
+        let weight: NSFont.Weight = selected ? .semibold : .medium
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        button.attributedTitle = NSAttributedString(
+            string: button.title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11.5, weight: weight),
+                .foregroundColor: color,
+                .paragraphStyle: style
+            ]
+        )
+    }
+
+    @objc private func selectHistory() {
+        guard selectedTab != .history else {
+            onSelectTab?(.history)
+            return
+        }
+        setSelectedTab(.history, animated: true)
+        onSelectTab?(.history)
+    }
+
+    @objc private func selectPinned() {
+        guard selectedTab != .pinned else {
+            onSelectTab?(.pinned)
+            return
+        }
+        setSelectedTab(.pinned, animated: true)
+        onSelectTab?(.pinned)
+    }
+}
+
 private final class ClipboardCellView: NSTableCellView {
     var onHoverChanged: ((Bool) -> Void)?
     var onPinClicked: ((NSView) -> Void)?
@@ -14,13 +259,26 @@ private final class ClipboardCellView: NSTableCellView {
     private let highlightLayerView = NSView()
     private let colorSwatchView = NSView()
     private let thumbnailView = NSImageView()
-    private let primaryLabel = NSTextField(wrappingLabelWithString: "")
+    private let primaryLabel = NSTextField(labelWithString: "")
     private let metaLabel = NSTextField(labelWithString: "")
     private let pinBadgeLabel = NSTextField(labelWithString: "")
-    private let pinButton = NSButton()
-    private let deleteButton = NSButton()
+    private let pinButton = GlassCircleIconButton(
+        frame: NSRect(x: 0, y: 0, width: 24, height: 24),
+        symbol: "pin",
+        pointSize: 10.5,
+        weight: .medium,
+        tooltip: "Pin / Unpin"
+    )
+    private let deleteButton = GlassCircleIconButton(
+        frame: NSRect(x: 0, y: 0, width: 24, height: 24),
+        symbol: "xmark",
+        pointSize: 10.5,
+        weight: .semibold,
+        tooltip: "Remove"
+    )
 
     private var trackingArea: NSTrackingArea?
+    private var hasColorSwatch = false
     private var isHovered = false {
         didSet { updateHighlightAndButtons() }
     }
@@ -39,46 +297,53 @@ private final class ClipboardCellView: NSTableCellView {
     }
 
     private func setupViews() {
+        clipsToBounds = true
         highlightLayerView.wantsLayer = true
-        highlightLayerView.layer?.cornerRadius = 8
+        highlightLayerView.layer?.cornerRadius = 12
         addSubview(highlightLayerView)
 
         colorSwatchView.wantsLayer = true
-        colorSwatchView.layer?.cornerRadius = 5
+        colorSwatchView.layer?.cornerRadius = 8
         colorSwatchView.layer?.borderWidth = 1
-        colorSwatchView.layer?.borderColor = NSColor.white.withAlphaComponent(0.35).cgColor
         colorSwatchView.isHidden = true
         addSubview(colorSwatchView)
 
         thumbnailView.wantsLayer = true
-        thumbnailView.layer?.cornerRadius = 5
+        thumbnailView.layer?.cornerRadius = 7
         thumbnailView.layer?.masksToBounds = true
         thumbnailView.layer?.borderWidth = 0.5
-        thumbnailView.layer?.borderColor = NSColor.white.withAlphaComponent(0.2).cgColor
         thumbnailView.imageScaling = .scaleProportionallyUpOrDown
         thumbnailView.isHidden = true
         addSubview(thumbnailView)
 
-        primaryLabel.font = NSFont.systemFont(ofSize: 12.5, weight: .regular)
-        primaryLabel.textColor = .white
-        primaryLabel.maximumNumberOfLines = 2
+        primaryLabel.font = NSFont.systemFont(ofSize: 13, weight: .medium)
+        primaryLabel.textColor = .labelColor
+        primaryLabel.maximumNumberOfLines = 1
         primaryLabel.lineBreakMode = .byTruncatingTail
+        primaryLabel.cell?.usesSingleLineMode = true
+        primaryLabel.cell?.isScrollable = false
+        primaryLabel.cell?.truncatesLastVisibleLine = true
         primaryLabel.isEditable = false
         primaryLabel.isSelectable = false
         primaryLabel.drawsBackground = false
         primaryLabel.isBezeled = false
         addSubview(primaryLabel)
 
-        metaLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 10.5, weight: .regular)
-        metaLabel.textColor = NSColor.white.withAlphaComponent(0.5)
+        metaLabel.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        metaLabel.textColor = .secondaryLabelColor
+        metaLabel.maximumNumberOfLines = 1
+        metaLabel.lineBreakMode = .byTruncatingTail
+        metaLabel.cell?.usesSingleLineMode = true
+        metaLabel.cell?.isScrollable = false
+        metaLabel.cell?.truncatesLastVisibleLine = true
         metaLabel.isEditable = false
         metaLabel.isSelectable = false
         metaLabel.drawsBackground = false
         metaLabel.isBezeled = false
         addSubview(metaLabel)
 
-        pinBadgeLabel.font = NSFont.systemFont(ofSize: 10, weight: .medium)
-        pinBadgeLabel.textColor = NSColor.systemBlue.blended(withFraction: 0.35, of: .white) ?? .systemBlue
+        pinBadgeLabel.font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+        pinBadgeLabel.textColor = .systemOrange
         pinBadgeLabel.alignment = .right
         pinBadgeLabel.isEditable = false
         pinBadgeLabel.isSelectable = false
@@ -86,29 +351,22 @@ private final class ClipboardCellView: NSTableCellView {
         pinBadgeLabel.isBezeled = false
         addSubview(pinBadgeLabel)
 
-        configureActionButton(pinButton, symbol: "pin", tooltip: "Pin / Unpin", action: #selector(handlePinTap))
-        configureActionButton(deleteButton, symbol: "xmark", tooltip: "Remove", action: #selector(handleDeleteTap))
+        pinButton.target = self
+        pinButton.action = #selector(handlePinTap)
+        pinButton.isHidden = true
         addSubview(pinButton)
+
+        deleteButton.target = self
+        deleteButton.action = #selector(handleDeleteTap)
+        deleteButton.isHidden = true
         addSubview(deleteButton)
+
+        updateAppearanceColors()
     }
 
-    private func configureActionButton(_ button: NSButton, symbol: String, tooltip: String, action: Selector) {
-        button.isBordered = false
-        button.bezelStyle = .regularSquare
-        button.setButtonType(.momentaryChange)
-        button.refusesFirstResponder = true
-        button.toolTip = tooltip
-        button.wantsLayer = true
-        button.layer?.cornerRadius = 5
-        button.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        button.contentTintColor = NSColor.white.withAlphaComponent(0.88)
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
-            button.image = img.withSymbolConfiguration(.init(pointSize: 10.5, weight: .medium))
-        }
-        button.imagePosition = .imageOnly
-        button.target = self
-        button.action = action
-        button.isHidden = true
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateAppearanceColors()
     }
 
     override func updateTrackingAreas() {
@@ -138,17 +396,13 @@ private final class ClipboardCellView: NSTableCellView {
 
     func configure(with entry: ClipboardEntry, image: NSImage?) {
         let pinSymbol = entry.isPinned ? "pin.fill" : "pin"
-        if let img = NSImage(systemSymbolName: pinSymbol, accessibilityDescription: "Pin") {
-            pinButton.image = img.withSymbolConfiguration(.init(pointSize: 10.5, weight: .medium))
-        }
-        pinButton.contentTintColor = entry.isPinned ? .systemOrange : NSColor.white.withAlphaComponent(0.88)
+        pinButton.setSymbol(pinSymbol, pointSize: 10.5, weight: .medium, accessibilityDescription: "Pin")
+        pinButton.customTintColor = entry.isPinned ? .systemOrange : nil
 
         if let pin = entry.pin {
             pinBadgeLabel.stringValue = "★ \(pin.badgeText())"
-            pinBadgeLabel.isHidden = false
         } else {
             pinBadgeLabel.stringValue = ""
-            pinBadgeLabel.isHidden = true
         }
 
         switch entry.payload {
@@ -167,22 +421,22 @@ private final class ClipboardCellView: NSTableCellView {
             metaLabel.stringValue = lineCount > 1 ? "\(charCount) chars · \(lineCount) lines" : "\(charCount) chars"
 
             if let detectedColor = HexColorDetector.detectColor(in: raw) {
-                colorSwatchView.isHidden = false
+                hasColorSwatch = true
                 colorSwatchView.layer?.backgroundColor = detectedColor.cgColor
             } else {
-                colorSwatchView.isHidden = true
+                hasColorSwatch = false
             }
 
         case .image(_, let w, let h):
-            colorSwatchView.isHidden = true
+            hasColorSwatch = false
             thumbnailView.isHidden = false
             thumbnailView.image = image
             primaryLabel.stringValue = "Image"
             metaLabel.stringValue = "\(w) × \(h) px"
         }
 
-        needsLayout = true
         updateHighlightAndButtons()
+        needsLayout = true
     }
 
     override func layout() {
@@ -190,52 +444,73 @@ private final class ClipboardCellView: NSTableCellView {
         let w = bounds.width
         let h = bounds.height
 
-        highlightLayerView.frame = NSRect(x: 4, y: 2, width: max(0, w - 8), height: max(0, h - 4))
+        highlightLayerView.frame = NSRect(x: 8, y: 1, width: max(0, w - 16), height: max(0, h - 2))
 
-        let buttonSize: CGFloat = 22
-        let rightPad: CGFloat = 10
+        let buttonSize: CGFloat = 24
+        let rightPad: CGFloat = 16
         deleteButton.frame = NSRect(x: w - rightPad - buttonSize, y: (h - buttonSize) / 2, width: buttonSize, height: buttonSize)
-        pinButton.frame = NSRect(x: deleteButton.frame.minX - 5 - buttonSize, y: (h - buttonSize) / 2, width: buttonSize, height: buttonSize)
+        pinButton.frame = NSRect(x: deleteButton.frame.minX - 6 - buttonSize, y: (h - buttonSize) / 2, width: buttonSize, height: buttonSize)
 
-        let trailingReserved: CGFloat = isHovered ? (buttonSize * 2 + 20) : (pinBadgeLabel.isHidden ? 12 : 68)
-        pinBadgeLabel.frame = NSRect(x: w - 68, y: (h - 14) / 2, width: 56, height: 14)
+        let swatchSize: CGFloat = 16
+        colorSwatchView.frame = NSRect(x: w - rightPad - swatchSize, y: (h - swatchSize) / 2, width: swatchSize, height: swatchSize)
 
-        var leadingX: CGFloat = 12
+        let pinBadgeRight = (!colorSwatchView.isHidden ? colorSwatchView.frame.minX - 8 : w - rightPad)
+        pinBadgeLabel.frame = NSRect(x: pinBadgeRight - 66, y: (h - 14) / 2, width: 66, height: 14)
+
+        var trailingReserved: CGFloat = 18
+        if isHovered {
+            trailingReserved = rightPad + buttonSize * 2 + 16
+        } else {
+            if !colorSwatchView.isHidden {
+                trailingReserved += swatchSize + 10
+            }
+            if !pinBadgeLabel.isHidden {
+                trailingReserved += 70
+            }
+        }
+
+        // Keep left text alignment completely consistent across all text rows (no swatch shifting text)
+        var leadingX: CGFloat = 20
         if !thumbnailView.isHidden {
-            thumbnailView.frame = NSRect(x: leadingX, y: (h - 32) / 2, width: 44, height: 32)
-            leadingX += 52
-        } else if !colorSwatchView.isHidden {
-            colorSwatchView.frame = NSRect(x: leadingX, y: (h - 12) / 2, width: 12, height: 12)
-            leadingX += 18
+            thumbnailView.frame = NSRect(x: 16, y: (h - 36) / 2, width: 48, height: 36)
+            leadingX = 74
         }
 
         let textWidth = max(40, w - leadingX - trailingReserved)
-        if !thumbnailView.isHidden {
-            primaryLabel.frame = NSRect(x: leadingX, y: h / 2 - 1, width: textWidth, height: 16)
-            metaLabel.frame = NSRect(x: leadingX, y: h / 2 - 16, width: textWidth, height: 14)
-        } else {
-            let singleLine = primaryLabel.stringValue.count < 42
-            if singleLine {
-                primaryLabel.frame = NSRect(x: leadingX, y: h - 24, width: textWidth, height: 16)
-                metaLabel.frame = NSRect(x: leadingX, y: 6, width: textWidth, height: 13)
-            } else {
-                primaryLabel.frame = NSRect(x: leadingX, y: 17, width: textWidth, height: h - 22)
-                metaLabel.frame = NSRect(x: leadingX, y: 4, width: textWidth, height: 13)
-            }
-        }
+        primaryLabel.frame = NSRect(x: leadingX, y: round(h / 2) + 1, width: textWidth, height: 17)
+        metaLabel.frame = NSRect(x: leadingX, y: round(h / 2) - 16, width: textWidth, height: 14)
     }
 
     private func updateHighlightAndButtons() {
-        if isKeyboardSelected || isHovered {
-            highlightLayerView.layer?.backgroundColor = NSColor.white.withAlphaComponent(isKeyboardSelected ? 0.17 : 0.10).cgColor
-        } else {
-            highlightLayerView.layer?.backgroundColor = NSColor.clear.cgColor
-        }
-
+        updateAppearanceColors()
         pinButton.isHidden = !isHovered
         deleteButton.isHidden = !isHovered
+        colorSwatchView.isHidden = isHovered || !hasColorSwatch
         pinBadgeLabel.isHidden = isHovered || pinBadgeLabel.stringValue.isEmpty
         needsLayout = true
+    }
+
+    private func updateAppearanceColors() {
+        let alpha: CGFloat
+        if isKeyboardSelected {
+            alpha = 0.11
+        } else if isHovered {
+            alpha = 0.06
+        } else {
+            alpha = 0.0
+        }
+        highlightLayerView.layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(alpha),
+            for: self
+        )
+        colorSwatchView.layer?.borderColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(0.22),
+            for: self
+        )
+        thumbnailView.layer?.borderColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(0.14),
+            for: self
+        )
     }
 
     @objc private func handlePinTap() {
@@ -258,27 +533,81 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
     private var selectedRowIndex: Int = 0
     private var isShowingPinMenu = false
     private var activeExtractionCount: Int = 0
+    private var hasPresented = false
+    private var isResettingPosition = false
 
-    private let glassView = NSGlassEffectView()
-    private let container = NSView()
-    private let tabControl = NSSegmentedControl()
+    private let rootView = NSView()
+    private let animatedHostView = NSView()
+    private let glassContainer = NSGlassEffectContainerView()
+    private let glassContent = NSView()
+
+    // Top floating search & mode pill (Spotlight-style)
+    private let searchPillGlass: NSGlassEffectView
+    private let searchPillContent = NSView()
+    private let searchIconView = NSImageView()
     private let searchField = NSTextField()
+    private let clearSearchButton = GlassCircleIconButton(
+        frame: NSRect(x: 0, y: 0, width: 18, height: 18),
+        symbol: "xmark",
+        pointSize: 8.5,
+        weight: .bold,
+        tooltip: "Clear filter"
+    )
+    private let modeCapsule = ClipboardModeCapsuleView()
+
+    // Bottom floating clips glass card
+    private let resultsCardGlass: NSGlassEffectView
+    private let resultsCardContent = NSView()
     private let extractionBanner = NSView()
     private let extractionSpinner = NSProgressIndicator()
     private let extractionLabel = NSTextField(labelWithString: "")
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
+    private let emptyStackView = NSView()
+    private let emptyIconView = NSImageView()
     private let emptyLabel = NSTextField(labelWithString: "")
-    private let footerLabel = NSTextField(labelWithString: "↵ Paste trimmed  ·  ⌥↵ Raw  ·  Tab Pinned  ·  ⌘⌫ Delete")
+    private let footerDivider = NSView()
+    private let footerLabel = NSTextField(labelWithString: "")
+    private let resetPositionButton = GlassCircleIconButton(
+        frame: NSRect(x: 0, y: 0, width: 22, height: 22),
+        symbol: "arrow.counterclockwise",
+        pointSize: 10,
+        weight: .semibold,
+        tooltip: "Reset position to center"
+    )
 
-    private let panelWidth: CGFloat = 350
-    private let panelHeight: CGFloat = 430
+    private let contentWidth: CGFloat = 408
+    private let searchPillHeight: CGFloat = 46
+    private let stackGap: CGFloat = 10
+    private let resultsCardHeight: CGFloat = 396
+    private let footerHeight: CGFloat = 34
 
-    public init(store: ClipboardStore, anchorPoint: NSPoint, activeExtractionCount: Int = 0) {
+    private var totalContentHeight: CGFloat {
+        searchPillHeight + stackGap + resultsCardHeight
+    }
+
+    public init(store: ClipboardStore, activeExtractionCount: Int = 0) {
         self.store = store
         self.activeExtractionCount = max(0, activeExtractionCount)
 
-        let frame = Self.anchoredFrame(size: NSSize(width: panelWidth, height: panelHeight), near: anchorPoint)
+        let pad = LiquidGlassStyle.windowPadding
+        let windowSize = NSSize(
+            width: 408 + pad * 2,
+            height: (46 + 10 + 396) + pad * 2
+        )
+
+        self.searchPillGlass = LiquidGlassStyle.makeGlassView(
+            frame: NSRect(x: 0, y: 396 + 10, width: 408, height: 46),
+            cornerRadius: 23,
+            interactive: true
+        )
+        self.resultsCardGlass = LiquidGlassStyle.makeGlassView(
+            frame: NSRect(x: 0, y: 0, width: 408, height: 396),
+            cornerRadius: LiquidGlassStyle.cardCornerRadius,
+            interactive: false
+        )
+
+        let frame = Self.computeInitialFrame(windowSize: windowSize)
         super.init(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -286,15 +615,7 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
             defer: false
         )
 
-        self.isOpaque = false
-        self.backgroundColor = .clear
-        self.hasShadow = true
-        self.animationBehavior = .none
-        self.level = .floating
-        self.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
-        self.isMovableByWindowBackground = false
-        self.hidesOnDeactivate = false
-        self.isReleasedWhenClosed = false
+        LiquidGlassStyle.configureFloatingPanel(self, movableByBackground: true)
         self.delegate = self
 
         setupUI()
@@ -310,129 +631,299 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
         dismiss()
     }
 
-    private static func anchoredFrame(size: NSSize, near point: NSPoint) -> NSRect {
-        let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) })
+    public func windowDidMove(_ notification: Notification) {
+        guard hasPresented, !isResettingPosition else { return }
+        ClipboardWindowLayout.saveOrigin(frame.origin)
+        updateResetPositionButtonVisibility()
+    }
+
+    private static func computeInitialFrame(windowSize: NSSize) -> NSRect {
+        let mousePoint = NSEvent.mouseLocation
+        let activeScreen = NSScreen.screens.first(where: { NSMouseInRect(mousePoint, $0.frame, false) })
             ?? NSScreen.main
             ?? NSScreen.screens.first
-        let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let margin: CGFloat = 10
+        let activeVisible = activeScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let allVisible = NSScreen.screens.map(\.visibleFrame)
+        let saved = ClipboardWindowLayout.loadSavedOrigin()
 
-        var x = point.x + 12
-        var y = point.y - size.height - 12
-
-        if x + size.width + margin > visible.maxX {
-            x = point.x - size.width - 12
-        }
-        if y < visible.minY + margin {
-            y = point.y + 12
-        }
-
-        x = max(visible.minX + margin, min(x, visible.maxX - size.width - margin))
-        y = max(visible.minY + margin, min(y, visible.maxY - size.height - margin))
-        return NSRect(x: round(x), y: round(y), width: size.width, height: size.height)
+        return ClipboardWindowLayout.resolvedFrame(
+            windowSize: windowSize,
+            savedOrigin: saved,
+            screenVisibleFrames: allVisible,
+            activeVisibleFrame: activeVisible
+        )
     }
 
     private func setupUI() {
-        let bounds = NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight)
-        glassView.frame = bounds
-        glassView.style = .regular
-        glassView.cornerRadius = 14
-        glassView.tintColor = NSColor(white: 0.08, alpha: 0.68)
-        glassView.appearance = NSAppearance(named: .darkAqua)
+        let pad = LiquidGlassStyle.windowPadding
+        let winBounds = NSRect(x: 0, y: 0, width: contentWidth + pad * 2, height: totalContentHeight + pad * 2)
+        rootView.frame = winBounds
+        self.contentView = rootView
 
-        container.frame = bounds
-        glassView.contentView = container
-        self.contentView = glassView
+        animatedHostView.frame = NSRect(x: pad, y: pad, width: contentWidth, height: totalContentHeight)
+        animatedHostView.wantsLayer = true
+        rootView.addSubview(animatedHostView)
 
-        // Top tabs: History | Pinned
-        tabControl.segmentCount = 2
-        tabControl.setLabel("History", forSegment: 0)
-        tabControl.setLabel("Pinned", forSegment: 1)
-        tabControl.selectedSegment = 0
-        tabControl.segmentStyle = .rounded
-        tabControl.target = self
-        tabControl.action = #selector(tabChanged)
-        tabControl.frame = NSRect(x: 12, y: panelHeight - 36, width: panelWidth - 24, height: 24)
-        container.addSubview(tabControl)
+        glassContainer.frame = animatedHostView.bounds
+        glassContainer.spacing = 0
+        glassContent.frame = glassContainer.bounds
+        glassContainer.contentView = glassContent
+        animatedHostView.addSubview(glassContainer)
 
-        // Minimal inline filter field (always focused so typing filters immediately)
-        searchField.placeholderString = "Type to filter…"
-        searchField.font = NSFont.systemFont(ofSize: 12.5)
-        searchField.textColor = .white
+        setupSearchPill()
+        setupResultsCard()
+        updateChromeColors()
+    }
+
+    private func setupSearchPill() {
+        searchPillContent.frame = searchPillGlass.bounds
+        searchPillGlass.contentView = searchPillContent
+        glassContent.addSubview(searchPillGlass)
+
+        // Magnifying glass icon (also acts as a natural drag handle via window background)
+        searchIconView.frame = NSRect(x: 16, y: (searchPillHeight - 18) / 2, width: 18, height: 18)
+        if let img = NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: "Filter") {
+            searchIconView.image = img.withSymbolConfiguration(.init(pointSize: 14.5, weight: .medium))
+        }
+        searchIconView.contentTintColor = .secondaryLabelColor
+        searchPillContent.addSubview(searchIconView)
+
+        // Vertically centered Spotlight-style inline search field
+        let cell = VerticallyCenteredTextFieldCell(textCell: "")
+        cell.isEditable = true
+        cell.isSelectable = true
+        cell.isScrollable = true
+        cell.usesSingleLineMode = true
+        cell.lineBreakMode = .byTruncatingTail
+        cell.placeholderString = "Filter clipboard…"
+        searchField.cell = cell
+        searchField.font = NSFont.systemFont(ofSize: 15, weight: .regular)
+        searchField.textColor = .labelColor
         searchField.isBordered = false
         searchField.isBezeled = false
-        searchField.drawsBackground = true
-        searchField.backgroundColor = NSColor.white.withAlphaComponent(0.10)
+        searchField.drawsBackground = false
         searchField.focusRingType = .none
-        searchField.wantsLayer = true
-        searchField.layer?.cornerRadius = 7
         searchField.delegate = self
-        searchField.frame = NSRect(x: 12, y: panelHeight - 68, width: panelWidth - 24, height: 24)
-        container.addSubview(searchField)
+        searchPillContent.addSubview(searchField)
 
-        // Subtle divider
-        let divider = NSView(frame: NSRect(x: 12, y: panelHeight - 75, width: panelWidth - 24, height: 1))
-        divider.wantsLayer = true
-        divider.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        container.addSubview(divider)
+        // Clear filter button (visible only while query is non-empty)
+        clearSearchButton.target = self
+        clearSearchButton.action = #selector(clearSearchQuery)
+        clearSearchButton.isHidden = true
+        searchPillContent.addSubview(clearSearchButton)
+
+        // Trailing compact capsule switcher (History | Pinned)
+        modeCapsule.onSelectTab = { [weak self] tab in
+            guard let self else { return }
+            self.currentTab = tab
+            self.reloadData(preserveSelection: false)
+            self.focusSearch()
+        }
+        searchPillContent.addSubview(modeCapsule)
+        layoutSearchPillControls()
+    }
+
+    private func layoutSearchPillControls() {
+        let capsuleSize = modeCapsule.fittingSize
+        let capsuleX = contentWidth - 8 - capsuleSize.width
+        modeCapsule.frame = NSRect(
+            x: capsuleX,
+            y: round((searchPillHeight - capsuleSize.height) / 2),
+            width: capsuleSize.width,
+            height: capsuleSize.height
+        )
+
+        let clearSize: CGFloat = 18
+        let clearX = capsuleX - 8 - clearSize
+        clearSearchButton.frame = NSRect(
+            x: clearX,
+            y: round((searchPillHeight - clearSize) / 2),
+            width: clearSize,
+            height: clearSize
+        )
+
+        let fieldX: CGFloat = 41
+        let fieldRight = clearSearchButton.isHidden ? (capsuleX - 8) : (clearX - 6)
+        searchField.frame = NSRect(
+            x: fieldX,
+            y: 4,
+            width: max(60, fieldRight - fieldX),
+            height: searchPillHeight - 8
+        )
+    }
+
+    private func setupResultsCard() {
+        resultsCardContent.frame = resultsCardGlass.bounds
+        resultsCardContent.wantsLayer = true
+        resultsCardContent.layer?.cornerRadius = LiquidGlassStyle.cardCornerRadius
+        resultsCardContent.layer?.masksToBounds = true
+        resultsCardGlass.contentView = resultsCardContent
+        glassContent.addSubview(resultsCardGlass)
 
         // Live extraction progress banner (shown only while Text Extractor OCR jobs are active)
-        extractionBanner.frame = NSRect(x: 10, y: panelHeight - 107, width: panelWidth - 20, height: 26)
+        extractionBanner.frame = NSRect(x: 12, y: resultsCardHeight - 38, width: contentWidth - 24, height: 28)
         extractionBanner.wantsLayer = true
-        extractionBanner.layer?.cornerRadius = 7
-        extractionBanner.layer?.backgroundColor = NSColor.systemBlue.withAlphaComponent(0.24).cgColor
+        extractionBanner.layer?.cornerRadius = 10
         extractionBanner.isHidden = true
 
-        extractionSpinner.frame = NSRect(x: 8, y: 6, width: 14, height: 14)
+        extractionSpinner.frame = NSRect(x: 9, y: 7, width: 14, height: 14)
         extractionSpinner.style = .spinning
         extractionSpinner.controlSize = .small
         extractionSpinner.isIndeterminate = true
-        extractionSpinner.appearance = NSAppearance(named: .darkAqua)
         extractionBanner.addSubview(extractionSpinner)
 
-        extractionLabel.frame = NSRect(x: 28, y: 5, width: extractionBanner.bounds.width - 36, height: 16)
+        extractionLabel.frame = NSRect(x: 30, y: 6, width: extractionBanner.bounds.width - 38, height: 16)
         extractionLabel.font = NSFont.systemFont(ofSize: 11.5, weight: .medium)
-        extractionLabel.textColor = .white
+        extractionLabel.textColor = .labelColor
         extractionBanner.addSubview(extractionLabel)
-        container.addSubview(extractionBanner)
+        resultsCardContent.addSubview(extractionBanner)
 
-        // Scrollable list
-        let footerH: CGFloat = 24
-        scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 82 - footerH)
+        // Scrollable list strictly bounded ABOVE the footer divider and locked to vertical-only scrolling
         scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.horizontalScrollElasticity = .none
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.autohidesScrollers = true
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsets(top: 6, left: 0, bottom: 6, right: 0)
+        scrollView.contentView.clipsToBounds = true
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("entry"))
-        column.width = scrollView.frame.width
+        column.minWidth = 100
+        column.maxWidth = contentWidth
+        column.width = contentWidth
+        column.resizingMask = .autoresizingMask
         tableView.addTableColumn(column)
+        tableView.style = .plain
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
         tableView.headerView = nil
         tableView.backgroundColor = .clear
         tableView.selectionHighlightStyle = .none
         tableView.intercellSpacing = NSSize(width: 0, height: 2)
         tableView.rowHeight = 52
+        tableView.autoresizingMask = [.width]
         tableView.dataSource = self
         tableView.delegate = self
         tableView.target = self
         tableView.action = #selector(tableRowClicked)
 
         scrollView.documentView = tableView
-        container.addSubview(scrollView)
+        resultsCardContent.addSubview(scrollView)
 
-        // Empty state label
-        emptyLabel.font = NSFont.systemFont(ofSize: 12.5)
-        emptyLabel.textColor = NSColor.white.withAlphaComponent(0.5)
+        // Empty state
+        emptyStackView.frame = NSRect(x: 24, y: footerHeight + (resultsCardHeight - footerHeight) / 2 - 28, width: contentWidth - 48, height: 56)
+        emptyIconView.frame = NSRect(x: (emptyStackView.bounds.width - 26) / 2, y: 28, width: 26, height: 26)
+        emptyIconView.contentTintColor = .tertiaryLabelColor
+        emptyStackView.addSubview(emptyIconView)
+
+        emptyLabel.font = NSFont.systemFont(ofSize: 13, weight: .regular)
+        emptyLabel.textColor = .secondaryLabelColor
         emptyLabel.alignment = .center
-        emptyLabel.frame = NSRect(x: 20, y: panelHeight / 2 - 20, width: panelWidth - 40, height: 20)
-        container.addSubview(emptyLabel)
+        emptyLabel.frame = NSRect(x: 0, y: 4, width: emptyStackView.bounds.width, height: 18)
+        emptyStackView.addSubview(emptyLabel)
+        resultsCardContent.addSubview(emptyStackView)
 
-        // Footer hint
-        footerLabel.font = NSFont.systemFont(ofSize: 10)
-        footerLabel.textColor = NSColor.white.withAlphaComponent(0.45)
+        // Hairline divider separating list from dedicated footer band
+        footerDivider.frame = NSRect(x: 16, y: footerHeight, width: contentWidth - 32, height: 1)
+        footerDivider.wantsLayer = true
+        resultsCardContent.addSubview(footerDivider)
+
+        // Clean keyboard legend in dedicated footer strip
+        footerLabel.attributedStringValue = makeFooterLegend()
         footerLabel.alignment = .center
-        footerLabel.frame = NSRect(x: 10, y: 6, width: panelWidth - 20, height: 14)
-        container.addSubview(footerLabel)
+        footerLabel.frame = NSRect(x: 14, y: 9, width: contentWidth - 28, height: 16)
+        resultsCardContent.addSubview(footerLabel)
+
+        // Small reset-position button (shown only when the panel has been moved from default center)
+        resetPositionButton.showsRestBackground = false
+        resetPositionButton.frame = NSRect(
+            x: contentWidth - 12 - 22,
+            y: round((footerHeight - 22) / 2),
+            width: 22,
+            height: 22
+        )
+        resetPositionButton.target = self
+        resetPositionButton.action = #selector(resetPositionToCenter)
+        resultsCardContent.addSubview(resetPositionButton)
+        updateResetPositionButtonVisibility()
+    }
+
+    private func updateResetPositionButtonVisibility() {
+        resetPositionButton.isHidden = (ClipboardWindowLayout.loadSavedOrigin() == nil)
+    }
+
+    @objc private func resetPositionToCenter() {
+        ClipboardWindowLayout.clearSavedOrigin()
+        updateResetPositionButtonVisibility()
+
+        let currentVisible = (self.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
+            ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let targetFrame = ClipboardWindowLayout.defaultFrame(
+            windowSize: frame.size,
+            visibleFrame: currentVisible
+        )
+
+        isResettingPosition = true
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.20
+            ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            self.animator().setFrame(targetFrame, display: true)
+        }, completionHandler: { [weak self] in
+            Task { @MainActor in
+                self?.isResettingPosition = false
+                self?.focusSearch()
+            }
+        })
+    }
+
+    private func makeFooterLegend() -> NSAttributedString {
+        let attr = NSMutableAttributedString()
+        let keyAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .foregroundColor: NSColor.secondaryLabelColor
+        ]
+        let labelAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
+            .foregroundColor: NSColor.tertiaryLabelColor
+        ]
+        let sepAttrs: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .regular),
+            .foregroundColor: NSColor.quaternaryLabelColor
+        ]
+
+        let items: [(String, String)] = [
+            ("↵", "Paste"),
+            ("⌥↵", "Raw"),
+            ("⇥", "Pinned"),
+            ("⌘⌫", "Delete")
+        ]
+        for (idx, item) in items.enumerated() {
+            if idx > 0 {
+                attr.append(NSAttributedString(string: "   ·   ", attributes: sepAttrs))
+            }
+            attr.append(NSAttributedString(string: item.0, attributes: keyAttrs))
+            attr.append(NSAttributedString(string: " \(item.1)", attributes: labelAttrs))
+        }
+        return attr
+    }
+
+    private func updateChromeColors() {
+        extractionBanner.layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.systemBlue.withAlphaComponent(0.18),
+            for: resultsCardContent
+        )
+        footerDivider.layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.separatorColor.withAlphaComponent(0.42),
+            for: resultsCardContent
+        )
+    }
+
+    public func presentAnimated() {
+        makeKeyAndOrderFront(nil)
+        focusSearch()
+        hasPresented = true
+        LiquidGlassStyle.animateSpotlightAppear(view: animatedHostView)
     }
 
     public func focusSearch() {
@@ -449,38 +940,60 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
     }
 
     private func updateExtractionBanner() {
-        let footerH: CGFloat = 24
+        let listBottom = footerHeight + 2
         if activeExtractionCount > 0 {
             extractionLabel.stringValue = activeExtractionCount == 1
                 ? "Extracting text…"
                 : "Extracting text (\(activeExtractionCount) queued)…"
             extractionBanner.isHidden = false
             extractionSpinner.startAnimation(nil)
-            scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 114 - footerH)
+            scrollView.frame = NSRect(
+                x: 0,
+                y: listBottom,
+                width: contentWidth,
+                height: resultsCardHeight - 44 - listBottom
+            )
         } else {
             extractionSpinner.stopAnimation(nil)
             extractionBanner.isHidden = true
-            scrollView.frame = NSRect(x: 4, y: footerH + 4, width: panelWidth - 8, height: panelHeight - 82 - footerH)
+            scrollView.frame = NSRect(
+                x: 0,
+                y: listBottom,
+                width: contentWidth,
+                height: resultsCardHeight - 4 - listBottom
+            )
         }
+        let fitWidth = scrollView.contentSize.width
+        tableView.frame = NSRect(x: 0, y: 0, width: fitWidth, height: max(tableView.frame.height, scrollView.contentSize.height))
+        if let col = tableView.tableColumns.first {
+            col.maxWidth = fitWidth
+            col.width = fitWidth
+        }
+        tableView.sizeLastColumnToFit()
     }
 
     // MARK: - Data Reload & Selection
 
     private func reloadData(preserveSelection: Bool) {
         let query = searchField.stringValue
+        clearSearchButton.isHidden = query.isEmpty
+
         let pinnedAll = store.pinnedEntries()
-        tabControl.setLabel(pinnedAll.isEmpty ? "Pinned" : "Pinned (\(pinnedAll.count))", forSegment: 1)
+        modeCapsule.setPinnedCount(pinnedAll.count)
+        layoutSearchPillControls()
 
         switch currentTab {
         case .history:
             visibleEntries = store.historyEntries(matching: query)
             emptyLabel.stringValue = query.isEmpty ? "Clipboard history is empty" : "No matching history items"
+            setEmptyIcon(query.isEmpty ? "doc.on.clipboard" : "magnifyingglass")
         case .pinned:
             visibleEntries = store.pinnedEntries(matching: query)
             emptyLabel.stringValue = query.isEmpty ? "No pinned items yet" : "No matching pinned items"
+            setEmptyIcon(query.isEmpty ? "pin" : "magnifyingglass")
         }
 
-        emptyLabel.isHidden = !visibleEntries.isEmpty
+        emptyStackView.isHidden = !visibleEntries.isEmpty
         if visibleEntries.isEmpty {
             selectedRowIndex = -1
         } else if preserveSelection {
@@ -491,6 +1004,12 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
 
         tableView.reloadData()
         updateSelectedRowVisuals()
+    }
+
+    private func setEmptyIcon(_ symbol: String) {
+        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) {
+            emptyIconView.image = img.withSymbolConfiguration(.init(pointSize: 21, weight: .light))
+        }
     }
 
     private func updateSelectedRowVisuals() {
@@ -504,16 +1023,16 @@ public final class ClipboardWindow: NSPanel, NSTableViewDataSource, NSTableViewD
         }
     }
 
-    @objc private func tabChanged() {
-        currentTab = (tabControl.selectedSegment == 1) ? .pinned : .history
-        reloadData(preserveSelection: false)
-        focusSearch()
-    }
-
     private func toggleTab() {
         currentTab = (currentTab == .history) ? .pinned : .history
-        tabControl.selectedSegment = (currentTab == .pinned) ? 1 : 0
+        modeCapsule.setSelectedTab(currentTab, animated: true)
         reloadData(preserveSelection: false)
+    }
+
+    @objc private func clearSearchQuery() {
+        searchField.stringValue = ""
+        reloadData(preserveSelection: false)
+        focusSearch()
     }
 
     @objc private func tableRowClicked() {

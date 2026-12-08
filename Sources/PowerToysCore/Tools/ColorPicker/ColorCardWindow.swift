@@ -22,31 +22,37 @@ private final class ColorFormatRowView: NSView {
         super.init(frame: frame)
 
         self.wantsLayer = true
-        self.layer?.cornerRadius = 7
+        self.layer?.cornerRadius = 10
 
         titleField.stringValue = formatLabel
         titleField.font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
-        titleField.textColor = NSColor.white.withAlphaComponent(0.52)
+        titleField.textColor = .secondaryLabelColor
         titleField.frame = NSRect(x: 10, y: (frame.height - 14) / 2, width: 32, height: 14)
         addSubview(titleField)
 
         valueField.stringValue = valueText
         valueField.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
-        valueField.textColor = .white
-        valueField.frame = NSRect(x: 46, y: (frame.height - 16) / 2, width: frame.width - 84, height: 16)
+        valueField.textColor = .labelColor
+        valueField.lineBreakMode = .byTruncatingTail
+        valueField.frame = NSRect(x: 46, y: (frame.height - 16) / 2, width: frame.width - 88, height: 16)
         addSubview(valueField)
 
         trailingField.stringValue = hintText ?? ""
-        trailingField.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
-        trailingField.textColor = NSColor.white.withAlphaComponent(0.48)
+        trailingField.font = NSFont.monospacedSystemFont(ofSize: 10.5, weight: .medium)
+        trailingField.textColor = .tertiaryLabelColor
         trailingField.alignment = .right
-        trailingField.frame = NSRect(x: frame.width - 38, y: (frame.height - 14) / 2, width: 28, height: 14)
+        trailingField.frame = NSRect(x: frame.width - 42, y: (frame.height - 14) / 2, width: 32, height: 14)
         addSubview(trailingField)
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateHover()
     }
 
     override func updateTrackingAreas() {
@@ -79,11 +85,12 @@ private final class ColorFormatRowView: NSView {
     }
 
     private func updateHover() {
-        layer?.backgroundColor = isHovered
-            ? NSColor.white.withAlphaComponent(0.14).cgColor
-            : NSColor.clear.cgColor
+        layer?.backgroundColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(isHovered ? 0.10 : 0.0),
+            for: self
+        )
         trailingField.stringValue = isHovered ? "Copy" : (hintText ?? "")
-        trailingField.textColor = isHovered ? .white : NSColor.white.withAlphaComponent(0.48)
+        trailingField.textColor = isHovered ? .labelColor : .tertiaryLabelColor
     }
 }
 
@@ -96,14 +103,20 @@ public final class ColorCardWindow: NSPanel {
     public var onRepick: (() -> Void)?
     public var onDismiss: (() -> Void)?
 
-    private let cardWidth: CGFloat = 248
-    private let cardHeight: CGFloat = 152
+    private let cardWidth: CGFloat = 268
+    private let cardHeight: CGFloat = 168
+
+    private let rootView = NSView()
+    private let animatedHostView = NSView()
+    private let swatchBanner = NSView()
 
     public init(color: PickedColor, anchorPoint: NSPoint, config: ColorPickerConfig) {
         self.color = color
         self.config = config
 
-        let frame = Self.anchoredFrame(size: NSSize(width: cardWidth, height: cardHeight), near: anchorPoint)
+        let pad = LiquidGlassStyle.windowPadding
+        let cardSize = NSSize(width: cardWidth, height: cardHeight)
+        let frame = Self.anchoredFrame(cardSize: cardSize, near: anchorPoint, padding: pad)
         super.init(
             contentRect: frame,
             styleMask: [.borderless, .nonactivatingPanel],
@@ -111,16 +124,7 @@ public final class ColorCardWindow: NSPanel {
             defer: false
         )
 
-        self.isOpaque = false
-        self.backgroundColor = .clear
-        self.hasShadow = true
-        self.animationBehavior = .none
-        self.level = .floating
-        self.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
-        self.isMovableByWindowBackground = true
-        self.hidesOnDeactivate = false
-        self.isReleasedWhenClosed = false
-
+        LiquidGlassStyle.configureFloatingPanel(self, movableByBackground: true)
         setupUI()
     }
 
@@ -131,60 +135,84 @@ public final class ColorCardWindow: NSPanel {
         color.hexString(uppercase: config.uppercaseHex, includeHash: config.includeHashPrefix)
     }
 
-    private static func anchoredFrame(size: NSSize, near point: NSPoint) -> NSRect {
+    private static func anchoredFrame(cardSize: NSSize, near point: NSPoint, padding: CGFloat) -> NSRect {
         let screen = NSScreen.screens.first(where: { NSMouseInRect(point, $0.frame, false) })
             ?? NSScreen.main
             ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let margin: CGFloat = 12
 
-        var x = point.x + 14
-        var y = point.y - size.height / 2
-        if x + size.width + margin > visible.maxX {
-            x = point.x - size.width - 14
+        var contentX = point.x + 14
+        var contentY = point.y - cardSize.height / 2
+        if contentX + cardSize.width + margin > visible.maxX {
+            contentX = point.x - cardSize.width - 14
         }
-        x = max(visible.minX + margin, min(x, visible.maxX - size.width - margin))
-        y = max(visible.minY + margin, min(y, visible.maxY - size.height - margin))
-        return NSRect(x: round(x), y: round(y), width: size.width, height: size.height)
+        contentX = max(visible.minX + margin, min(contentX, visible.maxX - cardSize.width - margin))
+        contentY = max(visible.minY + margin, min(contentY, visible.maxY - cardSize.height - margin))
+
+        return NSRect(
+            x: round(contentX - padding),
+            y: round(contentY - padding),
+            width: cardSize.width + padding * 2,
+            height: cardSize.height + padding * 2
+        )
     }
 
     private func setupUI() {
-        let bounds = NSRect(x: 0, y: 0, width: cardWidth, height: cardHeight)
-        let glass = NSGlassEffectView(frame: bounds)
-        glass.style = .regular
-        glass.cornerRadius = 14
-        glass.tintColor = NSColor(white: 0.08, alpha: 0.68)
-        glass.appearance = NSAppearance(named: .darkAqua)
+        let pad = LiquidGlassStyle.windowPadding
+        let winBounds = NSRect(x: 0, y: 0, width: cardWidth + pad * 2, height: cardHeight + pad * 2)
+        rootView.frame = winBounds
+        self.contentView = rootView
 
-        let container = NSView(frame: bounds)
+        animatedHostView.frame = NSRect(x: pad, y: pad, width: cardWidth, height: cardHeight)
+        animatedHostView.wantsLayer = true
+        rootView.addSubview(animatedHostView)
+
+        let glass = LiquidGlassStyle.makeGlassView(
+            frame: animatedHostView.bounds,
+            cornerRadius: LiquidGlassStyle.compactCardCornerRadius,
+            interactive: false
+        )
+        let container = NSView(frame: glass.bounds)
         glass.contentView = container
-        self.contentView = glass
+        animatedHostView.addSubview(glass)
 
-        // Swatch banner header
-        let swatchBanner = NSView(frame: NSRect(x: 10, y: cardHeight - 44, width: cardWidth - 72, height: 34))
+        // Swatch banner pill header
+        let headerY = cardHeight - 50
+        swatchBanner.frame = NSRect(x: 12, y: headerY, width: cardWidth - 88, height: 38)
         swatchBanner.wantsLayer = true
-        swatchBanner.layer?.cornerRadius = 8
+        swatchBanner.layer?.cornerRadius = 12
         swatchBanner.layer?.backgroundColor = color.cgColor
         swatchBanner.layer?.borderWidth = 1
-        swatchBanner.layer?.borderColor = NSColor.white.withAlphaComponent(0.25).cgColor
+        swatchBanner.layer?.borderColor = LiquidGlassStyle.resolvedCGColor(
+            NSColor.labelColor.withAlphaComponent(0.16),
+            for: container
+        )
         container.addSubview(swatchBanner)
 
-        // Pick-again pipette button
-        let repickBtn = makeHeaderButton(
+        // Circular Control-Center-style header buttons
+        let btnSize: CGFloat = 28
+        let btnY = headerY + (38 - btnSize) / 2
+        let repickBtn = GlassCircleIconButton(
+            frame: NSRect(x: cardWidth - 70, y: btnY, width: btnSize, height: btnSize),
             symbol: "eyedropper",
-            tooltip: "Pick another color (P)",
-            frame: NSRect(x: cardWidth - 56, y: cardHeight - 40, width: 24, height: 26),
-            action: #selector(handleRepick)
+            pointSize: 12,
+            weight: .medium,
+            tooltip: "Pick another color (P)"
         )
+        repickBtn.target = self
+        repickBtn.action = #selector(handleRepick)
         container.addSubview(repickBtn)
 
-        // Close button
-        let closeBtn = makeHeaderButton(
+        let closeBtn = GlassCircleIconButton(
+            frame: NSRect(x: cardWidth - 38, y: btnY, width: btnSize, height: btnSize),
             symbol: "xmark",
-            tooltip: "Close (Esc)",
-            frame: NSRect(x: cardWidth - 28, y: cardHeight - 40, width: 20, height: 26),
-            action: #selector(handleDismiss)
+            pointSize: 11,
+            weight: .semibold,
+            tooltip: "Close (Esc)"
         )
+        closeBtn.target = self
+        closeBtn.action = #selector(handleDismiss)
         container.addSubview(closeBtn)
 
         // Format rows: HEX (default ⌘C), RGB, HSL
@@ -194,11 +222,11 @@ public final class ColorCardWindow: NSPanel {
             ("HSL", color.hslString, nil)
         ]
 
-        let rowH: CGFloat = 28
-        let startY = cardHeight - 52 - rowH
+        let rowH: CGFloat = 31
+        let startY = headerY - 10 - rowH
         for (idx, item) in rows.enumerated() {
             let row = ColorFormatRowView(
-                frame: NSRect(x: 8, y: startY - CGFloat(idx) * (rowH + 3), width: cardWidth - 16, height: rowH),
+                frame: NSRect(x: 10, y: startY - CGFloat(idx) * (rowH + 3), width: cardWidth - 20, height: rowH),
                 formatLabel: item.0,
                 valueText: item.1,
                 hintText: item.2
@@ -210,21 +238,9 @@ public final class ColorCardWindow: NSPanel {
         }
     }
 
-    private func makeHeaderButton(symbol: String, tooltip: String, frame: NSRect, action: Selector) -> NSButton {
-        let btn = NSButton(frame: frame)
-        btn.isBordered = false
-        btn.bezelStyle = .regularSquare
-        btn.setButtonType(.momentaryChange)
-        btn.refusesFirstResponder = true
-        btn.toolTip = tooltip
-        btn.contentTintColor = NSColor.white.withAlphaComponent(0.82)
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
-            btn.image = img.withSymbolConfiguration(.init(pointSize: 12, weight: .medium))
-        }
-        btn.imagePosition = .imageOnly
-        btn.target = self
-        btn.action = action
-        return btn
+    public func presentAnimated() {
+        makeKeyAndOrderFront(nil)
+        LiquidGlassStyle.animateSpotlightAppear(view: animatedHostView)
     }
 
     private func copyAndClose(_ value: String) {

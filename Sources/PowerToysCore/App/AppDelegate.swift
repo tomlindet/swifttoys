@@ -143,9 +143,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private func setupStatusBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "PowerToys")
-            image?.isTemplate = true
-            button.image = image
+            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "PowerToys")
             button.imagePosition = .imageLeading
             button.toolTip = "PowerToys"
         }
@@ -352,29 +350,31 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
     }
 
+    private func statusBarSymbol(_ name: String, accessibilityDescription: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription)?
+            .withSymbolConfiguration(config)
+        image?.isTemplate = true
+        return image
+    }
+
     private func refreshStatusBarIcon() {
         guard let button = statusItem?.button else { return }
         let activeOCR = textExtractorTool?.activeExtractionCount ?? 0
         let mode = awakeTool?.mode ?? .off
 
         if activeOCR > 0 {
-            let image = NSImage(systemSymbolName: "text.viewfinder", accessibilityDescription: "Extracting Text")
-            image?.isTemplate = true
-            button.image = image
+            button.image = statusBarSymbol("text.viewfinder", accessibilityDescription: "Extracting Text")
             button.title = " \(activeOCR)"
             button.toolTip = activeOCR == 1
                 ? "PowerToys — Extracting text…"
                 : "PowerToys — Extracting text (\(activeOCR) queued)"
         } else if mode.isActive {
-            let image = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "PowerToys Awake")
-            image?.isTemplate = true
-            button.image = image
+            button.image = statusBarSymbol("cup.and.saucer.fill", accessibilityDescription: "PowerToys Awake")
             button.title = ""
             button.toolTip = "PowerToys — Awake (\(mode.statusSummary()))"
         } else {
-            let image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: "PowerToys")
-            image?.isTemplate = true
-            button.image = image
+            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "PowerToys")
             button.title = ""
             button.toolTip = "PowerToys"
         }

@@ -142,7 +142,7 @@ public final class ColorPickerTool {
 
         cardWindow = card
         NSApp.activate(ignoringOtherApps: true)
-        card.makeKeyAndOrderFront(nil)
+        card.presentAnimated()
     }
 
     private func closeAll(restorePreviousApp: Bool) {

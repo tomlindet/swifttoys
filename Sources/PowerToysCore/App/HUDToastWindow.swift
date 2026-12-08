@@ -26,14 +26,15 @@ public final class HUDToastPresenter {
         let textSize = (message as NSString).size(withAttributes: [.font: font])
         let pillWidth = max(148, min(440, ceil(textSize.width) + 58))
         let pillHeight: CGFloat = 38
+        let pad: CGFloat = 18
 
         let screen = ScreenCapturer.activeScreen() ?? NSScreen.main ?? NSScreen.screens.first
         let visible = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let frame = NSRect(
-            x: round(visible.midX - pillWidth / 2),
-            y: round(visible.minY + 64),
-            width: pillWidth,
-            height: pillHeight
+            x: round(visible.midX - (pillWidth + pad * 2) / 2),
+            y: round(visible.minY + 64 - pad),
+            width: pillWidth + pad * 2,
+            height: pillHeight + pad * 2
         )
 
         let panel = NSPanel(
@@ -44,7 +45,7 @@ public final class HUDToastPresenter {
         )
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.animationBehavior = .none
         panel.level = .statusBar
         panel.ignoresMouseEvents = true
@@ -52,23 +53,23 @@ public final class HUDToastPresenter {
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
 
-        let bounds = NSRect(origin: .zero, size: frame.size)
-        let glass = NSGlassEffectView(frame: bounds)
-        glass.style = .regular
-        glass.cornerRadius = pillHeight / 2
-        glass.tintColor = NSColor(white: 0.08, alpha: 0.72)
-        glass.appearance = NSAppearance(named: .darkAqua)
+        let rootView = NSView(frame: NSRect(origin: .zero, size: frame.size))
+        panel.contentView = rootView
 
-        let content = NSView(frame: bounds)
+        let glass = LiquidGlassStyle.makeGlassView(
+            frame: NSRect(x: pad, y: pad, width: pillWidth, height: pillHeight),
+            cornerRadius: pillHeight / 2,
+            interactive: false
+        )
+        let content = NSView(frame: glass.bounds)
         glass.contentView = content
-        panel.contentView = glass
+        rootView.addSubview(glass)
 
         if isSpinning {
             let spinner = NSProgressIndicator(frame: NSRect(x: 14, y: (pillHeight - 15) / 2, width: 15, height: 15))
             spinner.style = .spinning
             spinner.controlSize = .small
             spinner.isIndeterminate = true
-            spinner.appearance = NSAppearance(named: .darkAqua)
             spinner.startAnimation(nil)
             content.addSubview(spinner)
         } else {
@@ -76,13 +77,13 @@ public final class HUDToastPresenter {
             if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: message) {
                 iconView.image = img.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold))
             }
-            iconView.contentTintColor = .white
+            iconView.contentTintColor = .labelColor
             content.addSubview(iconView)
         }
 
         let label = NSTextField(labelWithString: message)
         label.font = font
-        label.textColor = .white
+        label.textColor = .labelColor
         label.lineBreakMode = .byTruncatingTail
         label.frame = NSRect(x: 36, y: (pillHeight - 18) / 2, width: pillWidth - 48, height: 18)
         content.addSubview(label)
