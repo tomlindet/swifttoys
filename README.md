@@ -70,10 +70,33 @@ Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion
 ## Requirements
 
 - **macOS 27.0+** (Apple Silicon — uses native `NSGlassEffectView` / `NSGlassEffectContainerView`)
-- **Xcode / Swift 6** toolchain
+- **Xcode / Swift 6** toolchain *(only required when building from source)*
 
-## First-Time Setup
+## Installation
 
+### Option 1: Download `.dmg` (GitHub Releases)
+
+> [!IMPORTANT]
+> Releases are **ad-hoc signed** (not notarized with a paid Apple Developer account). Installing from the `.dmg` requires:
+> 1. **Authorizing the app in System Settings** (Gatekeeper will block first launch until you allow it), and
+> 2. **Accepting all requested macOS permissions** (**Screen & System Audio Recording** and **Accessibility**) in **System Settings → Privacy & Security**.
+
+1. Download the latest `SwiftToys-*-arm64.dmg` from [Releases](https://github.com/tomlindet/swifttoys/releases).
+2. Open the `.dmg` and drag **SwiftToys.app** into **Applications**.
+3. Authorize first launch using either method:
+   - **System Settings**: Double-click **SwiftToys**, click **Done** on the warning, then open **System Settings → Privacy & Security** → scroll to the bottom → click **Open Anyway**.
+   - **Terminal (fastest)**:
+     ```bash
+     xattr -dr com.apple.quarantine /Applications/SwiftToys.app
+     ```
+4. Accept all required permissions in **System Settings → Privacy & Security** (quit & reopen SwiftToys if prompted after enabling Screen Recording):
+   - **Screen & System Audio Recording** → required for Screenshot, Color Picker, and Instant Text Extractor
+   - **Accessibility** → required for Clipboard Manager auto-paste, Window Snap, and Password Helpers
+
+> [!NOTE]
+> With ad-hoc signed builds, macOS identifies the binary by its hash, so you may need to re-toggle Screen Recording / Accessibility (and click *Always Allow* for Keychain if using Password Helpers) after upgrading to a new `.dmg`. Building locally with `./scripts/setup-cert.sh` avoids this.
+
+### Option 2: Build from Source
 1. **Create a local self-signed code signing certificate** (one-time, so macOS keeps permissions across rebuilds):
    ```bash
    ./scripts/setup-cert.sh
@@ -82,9 +105,10 @@ Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion
    ```bash
    ./scripts/build-and-install.sh --launch
    ```
-3. Grant permissions in **System Settings → Privacy & Security** when prompted:
-   - **Screen & System Audio Recording** → required for Screenshot, Color Picker, and Instant Text Extractor
-   - **Accessibility** → required for Clipboard Manager auto-paste, Window Snap, and Password Helpers
+3. To build a distributable ad-hoc signed `.dmg` yourself:
+   ```bash
+   ./scripts/package-dmg.sh 0.0.1
+   ```
 
 ## Configuration
 
