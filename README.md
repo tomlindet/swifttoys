@@ -2,7 +2,9 @@
 
 # PowerToys (macOS)
 
-A lightweight, native macOS 27 (Apple Silicon) menu-bar suite of focused power-user utilities — inspired by Windows PowerToys, built with zero bloat and great defaults.
+A lightweight, native macOS 27 (Apple Silicon) menu-bar suite of focused power-user utilities — built in pure Swift / AppKit with Liquid Glass (`NSGlassEffectView`), zero bloat, and great defaults.
+
+> Independent macOS project inspired by Microsoft PowerToys; not affiliated with Microsoft.
 
 ## Included Tools
 
@@ -24,21 +26,22 @@ Fast, native screen capture, annotation, offline OCR, and sticky pinning (inspir
   - **`⌘P`** → pins the cropped screenshot as an always-on-top floating window (drag to move, scroll to zoom, `⌘C`/`⌘S`, right-click for opacity, `Esc` or double-click to close)
 
 ### 2. Clipboard Manager (`⌥⌘V`)
-Fast Windows-PowerToys/Jumpcut-style clipboard history anchored right next to your mouse pointer:
+Fast, Spotlight-inspired Liquid Glass clipboard history that adapts automatically to macOS Light and Dark mode:
 - Captures everything copied (text + screenshots/images) up to **50 items** (configurable), automatically ignoring password manager concealed entries
 - **Unmodified `⌘C` / `⌘V`**: zero interference with standard copy/paste
-- **`⌥⌘V` Liquid Glass popup**:
-  - **History | Pinned** tabs (`Tab` to toggle)
-  - **Type immediately to filter**, `↑`/`↓` to navigate, `Enter` or click to paste and bump back to top of the stack
+- **Spotlight-style two-piece Liquid Glass UI (`⌥⌘V`)**:
+  - Opens centered on the active display with a settle-in animation, **draggable anywhere**, remembers its last position across openings, and shows a subtle **`↺` reset-position button** in the footer whenever moved
+  - **Floating Search Pill** with immediate type-to-filter and a compact **History / Pinned** switcher (`Tab` to toggle)
+  - **`↑` / `↓`** to navigate, **`Enter`** or click to paste and bump back to the top of the stack
   - **Trims whitespace & pastes plain text by default**; hold **`⌥`** (`⌥Enter` / `⌥Click`) to paste raw untrimmed text
   - **Hover actions** on each row: **Pin** (*Permanent* / *1 Hour* / *Until Reboot* / *Unpin*) and **Delete** (`⌘⌫`)
   - Only permanent pins persist across reboots; unpinned history stays cleanly in memory
-  - Displays a live **color swatch dot** next to hex color entries (`#2563EB`)
+  - Displays a live **color swatch dot** on detected hex color entries (`#2563EB`)
 
 ### 3. Color Picker (`⌥⌘C`)
 Instant frozen-screen pipette with sRGB color-managed accuracy on Display P3 screens:
 - **`⌥⌘C`** freezes the screen (zero zoom) with a crisp **11×11 zoomed pixel-grid loupe** and live **HEX / RGB / HSL** readout (`← ↑ ↓ →` nudges by 1 exact pixel)
-- **Click** (or `Enter`/`Space`) locks the color into a compact floating Liquid Glass card
+- **Click** (or `Enter`/`Space`) locks the color into a compact, adaptive Liquid Glass card
 - **`⌘C`** (or `Enter`) copies **HEX** and closes; click any row (HEX / RGB / HSL) to copy that format; press **`P`** to re-pick; **`Esc`** or Desktop swipe closes
 
 ### 4. Password Helpers (`F11`, `F12`, customizable)
@@ -46,7 +49,7 @@ Touch ID–gated encrypted password snippets with zero plaintext in `config.json
 - **AES-256-GCM encrypted vault** at `~/.config/powertoys/secrets.vault` (`0600`) with a single 256-bit master key stored in your **macOS Login Keychain**
 - **Touch ID gate** with a configurable **30-second grace window** (automatically cleared on screen lock/sleep) and macOS password fallback
 - **Concealed paste + clipboard auto-restore** (`currentHostOnly` blocks Universal Clipboard sync, privacy markers keep Clipboard History clean, restores previous clipboard ~350 ms later); optional **Direct Keystrokes** mode per password
-- **Manage Passwords…** menu bar window lets you name passwords, record shortcuts, set/update masked secrets, and delete entries
+- **Password Helpers…** menu bar window lets you name passwords, record shortcuts, set/update masked secrets, and delete entries
 
 ### 5. Window Snap (`⌥⌘←`, `⌥⌘→`, `⌥⌘↑`, `⌥⌘F`, `⌃⌥⌘←/→`)
 Lightweight Accessibility-based window snapping across single and multi-monitor setups:
@@ -56,12 +59,17 @@ Lightweight Accessibility-based window snapping across single and multi-monitor 
 
 ### 6. Instant Text Extractor (`⌥⌘T`)
 Zero-friction offline OCR straight to your clipboard (100% in-memory, never writes screenshots to disk):
-- **`⌥⌘T`** freezes the active screen — drag any region and release to queue Apple Vision OCR (`en-US` + `fr-FR` by default, pre-warmed on the Neural Engine)
+- **`⌥⌘T`** freezes the active screen — drag any region and release to queue Apple Vision OCR (`en-US` + `fr-FR` by default, configurable, pre-warmed on the Neural Engine)
 - Shows a spinning Liquid Glass HUD + live menu-bar active job badge while running, and supports queueing multiple extractions back-to-back (all results also land in Clipboard History)
 
 ### 7. Awake (Keep-Awake)
 Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion`:
 - Choose **Indefinitely**, **30 Minutes**, **1 Hour**, or **2 Hours** from the **Awake** submenu (menu bar icon switches to a coffee cup while active and displays remaining time)
+
+## Requirements
+
+- **macOS 27.0+** (Apple Silicon — uses native `NSGlassEffectView` / `NSGlassEffectContainerView`)
+- **Xcode / Swift 6** toolchain
 
 ## First-Time Setup
 
@@ -74,15 +82,18 @@ Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion
    ./scripts/build-and-install.sh --launch
    ```
 3. Grant permissions in **System Settings → Privacy & Security** when prompted:
-   - **Screen & System Audio Recording** → required for Screenshot & Color Picker
-   - **Accessibility** → required for Clipboard Manager auto-paste on click
+   - **Screen & System Audio Recording** → required for Screenshot, Color Picker, and Instant Text Extractor
+   - **Accessibility** → required for Clipboard Manager auto-paste, Window Snap, and Password Helpers
 
 ## Configuration
 
-Auto-generated at `~/.config/powertoys/config.json` (open via the menu bar icon):
+Auto-generated at `~/.config/powertoys/config.json` (open via **Open Config…** in the menu bar):
 
 ```json
 {
+  "awake" : {
+    "defaultDurationMinutes" : 60
+  },
   "clipboard" : {
     "ignoreConcealed" : true,
     "maxItems" : 50,
@@ -128,6 +139,25 @@ Auto-generated at `~/.config/powertoys/config.json` (open via the menu bar icon)
       ]
     },
     "strokeWidth" : 3
+  },
+  "textExtractor" : {
+    "dimOpacity" : 0.35,
+    "fastMode" : false,
+    "languages" : [
+      "en-US",
+      "fr-FR"
+    ],
+    "shortcut" : {
+      "key" : "t",
+      "modifiers" : [
+        "command",
+        "option"
+      ]
+    }
   }
 }
 ```
+
+## License
+
+MIT — see [LICENSE](LICENSE).
