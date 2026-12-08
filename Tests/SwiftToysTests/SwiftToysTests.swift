@@ -4,16 +4,16 @@ import CryptoKit
 import Foundation
 import HotKey
 import XCTest
-@testable import PowerToysCore
+@testable import SwiftToysCore
 
-final class PowerToysTests: XCTestCase {
+final class SwiftToysTests: XCTestCase {
 
     // MARK: - Config Tests
 
     func testConfigDefaultsAndAZERTYKeyMapping() {
-        let cfg = PowerToysConfig.default.screenshot
-        XCTAssertEqual(cfg.shortcut.hotKey, .seven)
-        XCTAssertEqual(cfg.shortcut.modifierFlags, [.command, .shift])
+        let cfg = SwiftToysConfig.default.screenshot
+        XCTAssertEqual(cfg.shortcut?.hotKey, .seven)
+        XCTAssertEqual(cfg.shortcut?.modifierFlags, [.command, .shift])
         XCTAssertEqual(cfg.defaultColor, .red)
         XCTAssertEqual(cfg.fontName, "Arial")
         XCTAssertEqual(cfg.fontSize, 12.0)
@@ -33,8 +33,8 @@ final class PowerToysTests: XCTestCase {
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
-        let configURL = tempDir.appendingPathComponent("powertoys/config.json")
-        let loadedDefault = PowerToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
+        let configURL = tempDir.appendingPathComponent("swifttoys/config.json")
+        let loadedDefault = SwiftToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
         XCTAssertEqual(loadedDefault, .default)
         XCTAssertTrue(FileManager.default.fileExists(atPath: configURL.path))
 
@@ -48,13 +48,13 @@ final class PowerToysTests: XCTestCase {
         }
         """
         try partialJSON.data(using: .utf8)!.write(to: configURL)
-        let partial = PowerToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
+        let partial = SwiftToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
         XCTAssertEqual(partial.screenshot.fontSize, 18)
         XCTAssertEqual(partial.screenshot.defaultColor, .blue)
         XCTAssertEqual(partial.screenshot.fontName, "Arial")
         XCTAssertEqual(partial.screenshot.shortcut, .default)
 
-        // Legacy screenshot/config.json auto-migrates on first PowerToys launch
+        // Legacy screenshot/config.json auto-migrates on first SwiftToys launch
         let legacyURL = tempDir.appendingPathComponent("legacy/config.json")
         let migratedURL = tempDir.appendingPathComponent("migrated/config.json")
         try FileManager.default.createDirectory(at: legacyURL.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -65,7 +65,7 @@ final class PowerToysTests: XCTestCase {
         }
         """.data(using: .utf8)!.write(to: legacyURL)
 
-        let migrated = PowerToysConfig.loadOrCreate(at: migratedURL, legacyURL: legacyURL)
+        let migrated = SwiftToysConfig.loadOrCreate(at: migratedURL, legacyURL: legacyURL)
         XCTAssertEqual(migrated.screenshot.fontName, "Menlo")
         XCTAssertEqual(migrated.screenshot.fontSize, 14)
         XCTAssertTrue(FileManager.default.fileExists(atPath: migratedURL.path))
@@ -474,23 +474,22 @@ final class PowerToysTests: XCTestCase {
         XCTAssertEqual(leftSnap.modifierFlags, [.option, .command])
         XCTAssertEqual(leftSnap.displayString, "⌥⌘←")
 
-        let secretsCfg = PowerToysConfig.default.secrets
+        let secretsCfg = SwiftToysConfig.default.secrets
         XCTAssertEqual(secretsCfg.touchIdGraceSeconds, 30)
-        XCTAssertEqual(secretsCfg.entries.count, 2)
-        XCTAssertEqual(secretsCfg.entries[0].shortcut.displayString, "F11")
-        XCTAssertEqual(secretsCfg.entries[1].shortcut.displayString, "F12")
+        XCTAssertTrue(secretsCfg.entries.isEmpty)
 
-        let wmCfg = PowerToysConfig.default.windowManager
+        let wmCfg = SwiftToysConfig.default.windowManager
         XCTAssertTrue(wmCfg.enabled)
         XCTAssertTrue(wmCfg.cycleFractions)
         XCTAssertEqual(wmCfg.bindings.map(\.shortcut.displayString), ["⌥⌘←", "⌥⌘→", "⌥⌘↑", "⌥⌘F", "⌃⌥⌘→", "⌃⌥⌘←"])
         XCTAssertEqual(wmCfg.bindings.map(\.action), [.leftHalf, .rightHalf, .maximize, .maximize, .nextDisplay, .previousDisplay])
 
-        XCTAssertEqual(PowerToysConfig.default.clipboard.shortcut.displayString, "⌥⌘V")
-        XCTAssertEqual(PowerToysConfig.default.colorPicker.shortcut.displayString, "⌥⌘C")
-        let ocrCfg = PowerToysConfig.default.textExtractor
-        XCTAssertEqual(ocrCfg.shortcut.displayString, "⌥⌘T")
-        XCTAssertEqual(PowerToysConfig.default.awake.defaultDurationMinutes, 60)
+        XCTAssertEqual(SwiftToysConfig.default.clipboard.shortcut?.displayString, "⌥⌘V")
+        XCTAssertEqual(SwiftToysConfig.default.colorPicker.shortcut?.displayString, "⌥⌘C")
+        let ocrCfg = SwiftToysConfig.default.textExtractor
+        XCTAssertEqual(ocrCfg.shortcut?.displayString, "⌥⌘T")
+        XCTAssertEqual(SwiftToysConfig.default.awake.defaultDurationMinutes, 60)
+        XCTAssertNil(SwiftToysConfig.default.awake.shortcut)
     }
 
     func testSecretsVaultEncryptionAADTamperAndPermissions() throws {
@@ -852,7 +851,7 @@ final class PowerToysTests: XCTestCase {
         XCTAssertEqual(fallback, centered)
 
         // Persistence round-trip via isolated UserDefaults suite
-        let suiteName = "PowerToysTests.ClipboardLayout.\(UUID().uuidString)"
+        let suiteName = "SwiftToysTests.ClipboardLayout.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!
         defer { defaults.removePersistentDomain(forName: suiteName) }
         XCTAssertNil(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults))
@@ -860,5 +859,65 @@ final class PowerToysTests: XCTestCase {
         XCTAssertEqual(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults), NSPoint(x: 412, y: 278))
         ClipboardWindowLayout.clearSavedOrigin(defaults: defaults)
         XCTAssertNil(ClipboardWindowLayout.loadSavedOrigin(defaults: defaults))
+    }
+
+    func testNullableShortcutsInvalidKeysAndDynamicWindowSnapMenuTitles() throws {
+        // Empty or unknown keys never silently fall back to .seven
+        let invalidShortcut = ShortcutConfig(key: "", modifiers: ["command"])
+        XCTAssertNil(invalidShortcut.hotKey)
+        XCTAssertNil(invalidShortcut.validDisplayString)
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+        let configURL = tempDir.appendingPathComponent("config.json")
+
+        // Explicit null disables shortcuts, while omitted shortcut keeps defaults
+        let json = """
+        {
+          "screenshot": { "shortcut": null },
+          "clipboard": { "shortcut": null },
+          "colorPicker": { "uppercaseHex": false },
+          "textExtractor": { "shortcut": null },
+          "awake": { "shortcut": { "key": "a", "modifiers": ["option", "command"] } }
+        }
+        """
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        try json.data(using: .utf8)!.write(to: configURL)
+
+        let decoded = SwiftToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
+        XCTAssertNil(decoded.screenshot.shortcut)
+        XCTAssertNil(decoded.clipboard.shortcut)
+        XCTAssertEqual(decoded.colorPicker.shortcut, ColorPickerConfig.default.shortcut)
+        XCTAssertNil(decoded.textExtractor.shortcut)
+        XCTAssertEqual(decoded.awake.shortcut?.displayString, "⌥⌘A")
+
+        // Saving and reloading must preserve explicit null shortcuts (never revert to defaults)
+        try SwiftToysConfig.save(decoded, to: configURL)
+        let reloaded = SwiftToysConfig.loadOrCreate(at: configURL, legacyURL: nil)
+        XCTAssertNil(reloaded.screenshot.shortcut)
+        XCTAssertNil(reloaded.clipboard.shortcut)
+        XCTAssertEqual(reloaded.colorPicker.shortcut, ColorPickerConfig.default.shortcut)
+        XCTAssertNil(reloaded.textExtractor.shortcut)
+        XCTAssertEqual(reloaded.awake.shortcut?.displayString, "⌥⌘A")
+
+        // Dynamic Window Snap menu titles reflect configured bindings & enabled flag
+        let defaultWM = WindowManagerConfig.default
+        XCTAssertEqual(defaultWM.menuTitle(base: "Left Half / Cycle", for: [.leftHalf]), "Left Half / Cycle (⌥⌘←)")
+        XCTAssertEqual(defaultWM.menuTitle(base: "Maximize", for: [.maximize]), "Maximize (⌥⌘↑ / ⌥⌘F)")
+
+        let customWM = WindowManagerConfig(
+            enabled: true,
+            cycleFractions: true,
+            bindings: [
+                WindowBindingConfig(action: .leftHalf, shortcut: ShortcutConfig(key: "h", modifiers: ["control", "command"])),
+                WindowBindingConfig(action: .nextDesktop, shortcut: ShortcutConfig(key: "right", modifiers: ["control", "shift"]))
+            ]
+        )
+        XCTAssertEqual(customWM.menuTitle(base: "Left Half / Cycle", for: [.leftHalf]), "Left Half / Cycle (⌃⌘H)")
+        XCTAssertEqual(customWM.menuTitle(base: "Right Half / Cycle", for: [.rightHalf]), "Right Half / Cycle")
+        XCTAssertEqual(customWM.menuTitle(base: "Next Display / Desktop", for: [.nextDisplay, .nextDesktop]), "Next Display / Desktop (⌃⇧→)")
+
+        let disabledWM = WindowManagerConfig(enabled: false, cycleFractions: true, bindings: defaultWM.bindings)
+        XCTAssertEqual(disabledWM.menuTitle(base: "Maximize", for: [.maximize]), "Maximize")
     }
 }

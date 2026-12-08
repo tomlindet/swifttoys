@@ -53,7 +53,7 @@ public struct PasteboardSnapshot {
 }
 
 /// Delivers a decrypted secret either via concealed local-only clipboard paste + auto-restore
-/// or via direct Unicode keystrokes, keeping PowerToys Clipboard History and Universal Clipboard clean.
+/// or via direct Unicode keystrokes, keeping SwiftToys Clipboard History and Universal Clipboard clean.
 @MainActor
 public final class SecretDeliverer {
     public static let concealedType = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")

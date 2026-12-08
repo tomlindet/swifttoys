@@ -3,10 +3,10 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-APP_NAME="PowerToys"
-BUNDLE_ID="local.thomas.powertoys"
-CERT_NAME="${SIGN_IDENTITY:-PowerToys Local Dev}"
-LEGACY_CERT_NAME="Screenshot Local Dev"
+APP_NAME="SwiftToys"
+BUNDLE_ID="${BUNDLE_ID:-com.lindet.swifttoys}"
+CERT_NAME="${SIGN_IDENTITY:-SwiftToys Local Dev}"
+LEGACY_CERT_NAMES=("PowerToys Local Dev" "Screenshot Local Dev")
 BUILD_APP="${ROOT_DIR}/build/${APP_NAME}.app"
 INSTALL_APP="/Applications/${APP_NAME}.app"
 
@@ -52,8 +52,13 @@ echo "==> Code signing..."
 SELECTED_CERT=""
 if security find-identity -v -p codesigning | grep -q "\"${CERT_NAME}\""; then
     SELECTED_CERT="${CERT_NAME}"
-elif security find-identity -v -p codesigning | grep -q "\"${LEGACY_CERT_NAME}\""; then
-    SELECTED_CERT="${LEGACY_CERT_NAME}"
+else
+    for legacy in "${LEGACY_CERT_NAMES[@]}"; do
+        if security find-identity -v -p codesigning | grep -q "\"${legacy}\""; then
+            SELECTED_CERT="${legacy}"
+            break
+        fi
+    done
 fi
 
 if [[ -n "${SELECTED_CERT}" ]]; then

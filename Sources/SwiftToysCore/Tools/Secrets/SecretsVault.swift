@@ -43,13 +43,13 @@ public protocol VaultKeyProvider: Sendable {
 }
 
 /// Stores a single 256-bit AES vault master key in the user's encrypted macOS Login Keychain,
-/// ACL-bound to PowerToys.app's code signing identity.
+/// ACL-bound to SwiftToys.app's code signing identity.
 public struct KeychainVaultKeyProvider: VaultKeyProvider {
     public let service: String
     public let account: String
 
     public init(
-        service: String = "local.thomas.powertoys.secrets-vault",
+        service: String = "com.lindet.swifttoys.secrets-vault",
         account: String = "master-key-v1"
     ) {
         self.service = service
@@ -69,7 +69,7 @@ public struct KeychainVaultKeyProvider: VaultKeyProvider {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
-            kSecAttrLabel as String: "PowerToys Secrets Vault Key",
+            kSecAttrLabel as String: "SwiftToys Secrets Vault Key",
             kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             kSecValueData as String: rawData
         ]
@@ -130,7 +130,7 @@ public final class SecretsVault {
     public static var defaultVaultURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("powertoys", isDirectory: true)
+            .appendingPathComponent("swifttoys", isDirectory: true)
             .appendingPathComponent("secrets.vault", isDirectory: false)
     }
 

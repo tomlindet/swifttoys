@@ -18,8 +18,8 @@ public final class ClipboardTool {
     private var hasPromptedAccessibility = false
     private var activeExtractionCount = 0
 
-    public var shortcutDisplayString: String {
-        config.shortcut.displayString
+    public var shortcutDisplayString: String? {
+        config.shortcut?.validDisplayString
     }
 
     public init(config: ClipboardConfig) {
@@ -47,7 +47,7 @@ public final class ClipboardTool {
         closePopup(restorePreviousApp: false)
     }
 
-    /// Marks the current pasteboard changeCount as originated by another PowerToys tool
+    /// Marks the current pasteboard changeCount as originated by another SwiftToys tool
     /// (such as Password Helpers) so Clipboard History never records it.
     public func markExternalSelfWrite() {
         monitor.markSelfWrite()
@@ -71,7 +71,11 @@ public final class ClipboardTool {
 
     private func registerHotKey() {
         hotKey = nil
-        let hk = HotKey(key: config.shortcut.hotKey, modifiers: config.shortcut.modifierFlags)
+        guard let shortcut = config.shortcut,
+              let key = shortcut.hotKey else {
+            return
+        }
+        let hk = HotKey(key: key, modifiers: shortcut.modifierFlags)
         hk.keyDownHandler = { [weak self] in
             Task { @MainActor in
                 self?.togglePopup()
@@ -193,7 +197,7 @@ public final class ClipboardTool {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Accessibility Permission for Auto-Paste"
-        alert.informativeText = "Your item was copied to the clipboard. To paste automatically when selecting from Clipboard History, enable PowerToys in System Settings → Privacy & Security → Accessibility."
+        alert.informativeText = "Your item was copied to the clipboard. To paste automatically when selecting from Clipboard History, enable SwiftToys in System Settings → Privacy & Security → Accessibility."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Not Now")
 

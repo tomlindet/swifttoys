@@ -61,7 +61,10 @@ public final class SecretsTool {
     private func registerHotKeys() {
         hotKeys.removeAll()
         for entry in config.entries {
-            guard let key = ShortcutConfig.parseKey(entry.shortcut.key) else { continue }
+            guard vault.hasSecret(for: entry.id),
+                  let key = ShortcutConfig.parseKey(entry.shortcut.key) else {
+                continue
+            }
             let hk = HotKey(key: key, modifiers: entry.shortcut.modifierFlags)
             let entryID = entry.id
             hk.keyDownHandler = { [weak self] in
@@ -208,7 +211,7 @@ public final class SecretsTool {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Accessibility Permission Required"
-        alert.informativeText = "PowerToys needs Accessibility permission to paste passwords automatically. Enable PowerToys in System Settings → Privacy & Security → Accessibility."
+        alert.informativeText = "SwiftToys needs Accessibility permission to paste passwords automatically. Enable SwiftToys in System Settings → Privacy & Security → Accessibility."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Not Now")
 

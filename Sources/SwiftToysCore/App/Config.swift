@@ -29,8 +29,12 @@ public struct ShortcutConfig: Codable, Equatable {
         self.modifiers = try container.decodeIfPresent([String].self, forKey: .modifiers) ?? Self.default.modifiers
     }
 
-    public var hotKey: Key {
-        Self.parseKey(key) ?? .seven
+    public var hotKey: Key? {
+        Self.parseKey(key)
+    }
+
+    public var validDisplayString: String? {
+        hotKey != nil ? displayString : nil
     }
 
     public var modifierFlags: NSEvent.ModifierFlags {
@@ -298,7 +302,7 @@ public struct ColorPaletteConfig: Codable, Equatable {
 }
 
 public struct ScreenshotConfig: Codable, Equatable {
-    public var shortcut: ShortcutConfig
+    public var shortcut: ShortcutConfig?
     public var saveDirectory: String
     public var filenamePrefix: String
     public var dimOpacity: CGFloat
@@ -323,7 +327,7 @@ public struct ScreenshotConfig: Codable, Equatable {
     )
 
     public init(
-        shortcut: ShortcutConfig = .default,
+        shortcut: ShortcutConfig? = .default,
         saveDirectory: String = "~/Downloads",
         filenamePrefix: String = "Screenshot",
         dimOpacity: CGFloat = 0.38,
@@ -346,9 +350,26 @@ public struct ScreenshotConfig: Codable, Equatable {
         self.fontSize = fontSize
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case shortcut
+        case saveDirectory
+        case filenamePrefix
+        case dimOpacity
+        case defaultColor
+        case colors
+        case strokeWidth
+        case pixelateBlockSize
+        case fontName
+        case fontSize
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        if container.contains(.shortcut) {
+            self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
+        } else {
+            self.shortcut = Self.default.shortcut
+        }
         self.saveDirectory = try container.decodeIfPresent(String.self, forKey: .saveDirectory) ?? Self.default.saveDirectory
         self.filenamePrefix = try container.decodeIfPresent(String.self, forKey: .filenamePrefix) ?? Self.default.filenamePrefix
         let rawOpacity = try container.decodeIfPresent(CGFloat.self, forKey: .dimOpacity) ?? Self.default.dimOpacity
@@ -364,6 +385,20 @@ public struct ScreenshotConfig: Codable, Equatable {
         self.fontSize = max(rawFontSize, 6.0)
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(shortcut, forKey: .shortcut)
+        try container.encode(saveDirectory, forKey: .saveDirectory)
+        try container.encode(filenamePrefix, forKey: .filenamePrefix)
+        try container.encode(dimOpacity, forKey: .dimOpacity)
+        try container.encode(defaultColor, forKey: .defaultColor)
+        try container.encode(colors, forKey: .colors)
+        try container.encode(strokeWidth, forKey: .strokeWidth)
+        try container.encode(pixelateBlockSize, forKey: .pixelateBlockSize)
+        try container.encode(fontName, forKey: .fontName)
+        try container.encode(fontSize, forKey: .fontSize)
+    }
+
     public var resolvedSaveDirectoryURL: URL {
         let expanded = (saveDirectory as NSString).expandingTildeInPath
         return URL(fileURLWithPath: expanded, isDirectory: true)
@@ -375,7 +410,7 @@ public struct ScreenshotConfig: Codable, Equatable {
 }
 
 public struct ClipboardConfig: Codable, Equatable {
-    public var shortcut: ShortcutConfig
+    public var shortcut: ShortcutConfig?
     public var maxItems: Int
     public var trimOnPaste: Bool
     public var ignoreConcealed: Bool
@@ -388,7 +423,7 @@ public struct ClipboardConfig: Codable, Equatable {
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "v", modifiers: ["command", "option"]),
+        shortcut: ShortcutConfig? = ShortcutConfig(key: "v", modifiers: ["command", "option"]),
         maxItems: Int = 50,
         trimOnPaste: Bool = true,
         ignoreConcealed: Bool = true
@@ -399,18 +434,37 @@ public struct ClipboardConfig: Codable, Equatable {
         self.ignoreConcealed = ignoreConcealed
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case shortcut
+        case maxItems
+        case trimOnPaste
+        case ignoreConcealed
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        if container.contains(.shortcut) {
+            self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
+        } else {
+            self.shortcut = Self.default.shortcut
+        }
         let rawMax = try container.decodeIfPresent(Int.self, forKey: .maxItems) ?? Self.default.maxItems
         self.maxItems = min(max(rawMax, 1), 500)
         self.trimOnPaste = try container.decodeIfPresent(Bool.self, forKey: .trimOnPaste) ?? Self.default.trimOnPaste
         self.ignoreConcealed = try container.decodeIfPresent(Bool.self, forKey: .ignoreConcealed) ?? Self.default.ignoreConcealed
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(shortcut, forKey: .shortcut)
+        try container.encode(maxItems, forKey: .maxItems)
+        try container.encode(trimOnPaste, forKey: .trimOnPaste)
+        try container.encode(ignoreConcealed, forKey: .ignoreConcealed)
+    }
 }
 
 public struct ColorPickerConfig: Codable, Equatable {
-    public var shortcut: ShortcutConfig
+    public var shortcut: ShortcutConfig?
     public var uppercaseHex: Bool
     public var includeHashPrefix: Bool
 
@@ -421,7 +475,7 @@ public struct ColorPickerConfig: Codable, Equatable {
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "c", modifiers: ["command", "option"]),
+        shortcut: ShortcutConfig? = ShortcutConfig(key: "c", modifiers: ["command", "option"]),
         uppercaseHex: Bool = true,
         includeHashPrefix: Bool = true
     ) {
@@ -430,11 +484,28 @@ public struct ColorPickerConfig: Codable, Equatable {
         self.includeHashPrefix = includeHashPrefix
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case shortcut
+        case uppercaseHex
+        case includeHashPrefix
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        if container.contains(.shortcut) {
+            self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
+        } else {
+            self.shortcut = Self.default.shortcut
+        }
         self.uppercaseHex = try container.decodeIfPresent(Bool.self, forKey: .uppercaseHex) ?? Self.default.uppercaseHex
         self.includeHashPrefix = try container.decodeIfPresent(Bool.self, forKey: .includeHashPrefix) ?? Self.default.includeHashPrefix
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(shortcut, forKey: .shortcut)
+        try container.encode(uppercaseHex, forKey: .uppercaseHex)
+        try container.encode(includeHashPrefix, forKey: .includeHashPrefix)
     }
 }
 
@@ -490,22 +561,7 @@ public struct SecretsConfig: Codable, Equatable {
     public static let `default` = SecretsConfig(
         touchIdGraceSeconds: 30,
         allowPasswordFallback: true,
-        entries: [
-            SecretEntryConfig(
-                id: "main-password-1",
-                label: "Main Password",
-                shortcut: ShortcutConfig(key: "f11", modifiers: []),
-                delivery: .paste,
-                pressEnter: false
-            ),
-            SecretEntryConfig(
-                id: "main-password-2",
-                label: "Secondary Password",
-                shortcut: ShortcutConfig(key: "f12", modifiers: []),
-                delivery: .paste,
-                pressEnter: false
-            )
-        ]
+        entries: []
     )
 
     public init(
@@ -599,10 +655,25 @@ public struct WindowManagerConfig: Codable, Equatable {
         self.cycleFractions = try container.decodeIfPresent(Bool.self, forKey: .cycleFractions) ?? Self.default.cycleFractions
         self.bindings = try container.decodeIfPresent([WindowBindingConfig].self, forKey: .bindings) ?? Self.default.bindings
     }
+
+    /// Formats a menu item title with any currently bound shortcut(s) for the given actions.
+    public func menuTitle(base: String, for actions: [WindowAction]) -> String {
+        guard enabled else { return base }
+        let actionSet = Set(actions)
+        var seen = Set<String>()
+        var shortcuts: [String] = []
+        for binding in bindings where actionSet.contains(binding.action) {
+            if let display = binding.shortcut.validDisplayString, seen.insert(display).inserted {
+                shortcuts.append(display)
+            }
+        }
+        guard !shortcuts.isEmpty else { return base }
+        return "\(base) (\(shortcuts.joined(separator: " / ")))"
+    }
 }
 
 public struct TextExtractorConfig: Codable, Equatable {
-    public var shortcut: ShortcutConfig
+    public var shortcut: ShortcutConfig?
     public var dimOpacity: CGFloat
     public var languages: [String]
     public var fastMode: Bool
@@ -615,7 +686,7 @@ public struct TextExtractorConfig: Codable, Equatable {
     )
 
     public init(
-        shortcut: ShortcutConfig = ShortcutConfig(key: "t", modifiers: ["command", "option"]),
+        shortcut: ShortcutConfig? = ShortcutConfig(key: "t", modifiers: ["command", "option"]),
         dimOpacity: CGFloat = 0.35,
         languages: [String] = ["en-US", "fr-FR"],
         fastMode: Bool = false
@@ -626,13 +697,32 @@ public struct TextExtractorConfig: Codable, Equatable {
         self.fastMode = fastMode
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case shortcut
+        case dimOpacity
+        case languages
+        case fastMode
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut) ?? Self.default.shortcut
+        if container.contains(.shortcut) {
+            self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
+        } else {
+            self.shortcut = Self.default.shortcut
+        }
         let rawOpacity = try container.decodeIfPresent(CGFloat.self, forKey: .dimOpacity) ?? Self.default.dimOpacity
         self.dimOpacity = min(max(rawOpacity, 0.05), 0.9)
         self.languages = try container.decodeIfPresent([String].self, forKey: .languages) ?? Self.default.languages
         self.fastMode = try container.decodeIfPresent(Bool.self, forKey: .fastMode) ?? Self.default.fastMode
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(shortcut, forKey: .shortcut)
+        try container.encode(dimOpacity, forKey: .dimOpacity)
+        try container.encode(languages, forKey: .languages)
+        try container.encode(fastMode, forKey: .fastMode)
     }
 }
 
@@ -657,6 +747,12 @@ public struct AwakeConfig: Codable, Equatable {
         self.shortcut = shortcut
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case defaultDurationMinutes
+        case keepDisplayAwake
+        case shortcut
+    }
+
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let rawMin = try container.decodeIfPresent(Int.self, forKey: .defaultDurationMinutes) ?? Self.default.defaultDurationMinutes
@@ -664,9 +760,16 @@ public struct AwakeConfig: Codable, Equatable {
         self.keepDisplayAwake = try container.decodeIfPresent(Bool.self, forKey: .keepDisplayAwake) ?? Self.default.keepDisplayAwake
         self.shortcut = try container.decodeIfPresent(ShortcutConfig.self, forKey: .shortcut)
     }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(defaultDurationMinutes, forKey: .defaultDurationMinutes)
+        try container.encode(keepDisplayAwake, forKey: .keepDisplayAwake)
+        try container.encode(shortcut, forKey: .shortcut)
+    }
 }
 
-public struct PowerToysConfig: Codable, Equatable {
+public struct SwiftToysConfig: Codable, Equatable {
     public var screenshot: ScreenshotConfig
     public var clipboard: ClipboardConfig
     public var colorPicker: ColorPickerConfig
@@ -675,7 +778,7 @@ public struct PowerToysConfig: Codable, Equatable {
     public var textExtractor: TextExtractorConfig
     public var awake: AwakeConfig
 
-    public static let `default` = PowerToysConfig(
+    public static let `default` = SwiftToysConfig(
         screenshot: .default,
         clipboard: .default,
         colorPicker: .default,
@@ -718,7 +821,7 @@ public struct PowerToysConfig: Codable, Equatable {
         let home = FileManager.default.homeDirectoryForCurrentUser
         return home
             .appendingPathComponent(".config", isDirectory: true)
-            .appendingPathComponent("powertoys", isDirectory: true)
+            .appendingPathComponent("swifttoys", isDirectory: true)
             .appendingPathComponent("config.json", isDirectory: false)
     }
 
@@ -733,10 +836,10 @@ public struct PowerToysConfig: Codable, Equatable {
     public static func loadOrCreate(
         at url: URL = defaultConfigURL,
         legacyURL: URL? = legacyScreenshotConfigURL
-    ) -> PowerToysConfig {
+    ) -> SwiftToysConfig {
         let fm = FileManager.default
         if !fm.fileExists(atPath: url.path) {
-            var initial = PowerToysConfig.default
+            var initial = SwiftToysConfig.default
             if let legacyURL, fm.fileExists(atPath: legacyURL.path),
                let legacyData = try? Data(contentsOf: legacyURL),
                let legacyScreenshot = try? JSONDecoder().decode(ScreenshotConfig.self, from: legacyData) {
@@ -747,7 +850,7 @@ public struct PowerToysConfig: Codable, Equatable {
         }
         do {
             let data = try Data(contentsOf: url)
-            var decoded = try JSONDecoder().decode(PowerToysConfig.self, from: data)
+            var decoded = try JSONDecoder().decode(SwiftToysConfig.self, from: data)
             // Backfill newly added tool sections into existing config file so Open Config shows them
             if let rawDict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 let needsBackfill = rawDict["clipboard"] == nil
@@ -779,12 +882,12 @@ public struct PowerToysConfig: Codable, Equatable {
             }
             return decoded
         } catch {
-            NSLog("PowerToys: Failed to decode config at \(url.path): \(error). Falling back to defaults.")
+            NSLog("SwiftToys: Failed to decode config at \(url.path): \(error). Falling back to defaults.")
             return .default
         }
     }
 
-    public static func save(_ config: PowerToysConfig, to url: URL = defaultConfigURL) throws {
+    public static func save(_ config: SwiftToysConfig, to url: URL = defaultConfigURL) throws {
         let fm = FileManager.default
         let dir = url.deletingLastPathComponent()
         if !fm.fileExists(atPath: dir.path) {

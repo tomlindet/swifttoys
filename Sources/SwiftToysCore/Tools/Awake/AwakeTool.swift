@@ -101,6 +101,10 @@ public final class AwakeTool {
         mode.isActive
     }
 
+    public var shortcutDisplayString: String? {
+        config.shortcut?.validDisplayString
+    }
+
     public init(
         config: AwakeConfig,
         backend: PowerAssertionBackend = SystemPowerAssertionBackend(),
@@ -123,7 +127,7 @@ public final class AwakeTool {
             registerHotKey()
         }
         if displayModeChanged && isActive {
-            _ = backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "PowerToys Awake")
+            _ = backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "SwiftToys Awake")
         }
     }
 
@@ -148,7 +152,7 @@ public final class AwakeTool {
 
     public func activateIndefinitely(showToast: Bool = false) {
         cancelTimer()
-        guard backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "PowerToys Awake (Indefinite)") else {
+        guard backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "SwiftToys Awake (Indefinite)") else {
             return
         }
         mode = .indefinite
@@ -166,7 +170,7 @@ public final class AwakeTool {
         cancelTimer()
         let duration = TimeInterval(minutes * 60)
         let expiresAt = nowProvider().addingTimeInterval(duration)
-        guard backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "PowerToys Awake (\(minutes)m)") else {
+        guard backend.acquire(keepDisplayAwake: config.keepDisplayAwake, reason: "SwiftToys Awake (\(minutes)m)") else {
             return
         }
         mode = .timed(expiresAt: expiresAt)

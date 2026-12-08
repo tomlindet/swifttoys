@@ -16,8 +16,8 @@ public final class ScreenshotTool {
     private var previousApp: NSRunningApplication?
     private var isCapturing = false
 
-    public var shortcutDisplayString: String {
-        config.shortcut.displayString
+    public var shortcutDisplayString: String? {
+        config.shortcut?.validDisplayString
     }
 
     public var pinnedCount: Int {
@@ -57,7 +57,11 @@ public final class ScreenshotTool {
 
     private func registerHotKey() {
         hotKey = nil
-        let hk = HotKey(key: config.shortcut.hotKey, modifiers: config.shortcut.modifierFlags)
+        guard let shortcut = config.shortcut,
+              let key = shortcut.hotKey else {
+            return
+        }
+        let hk = HotKey(key: key, modifiers: shortcut.modifierFlags)
         hk.keyDownHandler = { [weak self] in
             Task { @MainActor in
                 self?.triggerCapture()
@@ -261,7 +265,7 @@ public final class ScreenshotTool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Screen Recording Permission Required"
-        alert.informativeText = "Enable PowerToys in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen PowerToys."
+        alert.informativeText = "Enable SwiftToys in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen SwiftToys."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-CERT_NAME="${1:-PowerToys Local Dev}"
+CERT_NAME="${1:-SwiftToys Local Dev}"
 KEYCHAIN="$HOME/Library/Keychains/login.keychain-db"
 
 if security find-identity -v -p codesigning | grep -q "\"${CERT_NAME}\""; then
@@ -37,7 +37,7 @@ echo "1/3 Generating 10-year self-signed code signing certificate \"${CERT_NAME}
     -days 3650 \
     -config "${TMPDIR_WORK}/cert.cfg" 2>/dev/null
 
-P12_PASS="powertoys-local-import"
+P12_PASS="swifttoys-local-import"
 /usr/bin/openssl pkcs12 -export \
     -out "${TMPDIR_WORK}/cert.p12" \
     -inkey "${TMPDIR_WORK}/key.pem" \

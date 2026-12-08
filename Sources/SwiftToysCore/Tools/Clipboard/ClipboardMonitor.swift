@@ -43,7 +43,7 @@ public final class ClipboardMonitor {
         timer = nil
     }
 
-    /// Marks the current pasteboard changeCount as originated by PowerToys itself so we don't re-record it.
+    /// Marks the current pasteboard changeCount as originated by SwiftToys itself so we don't re-record it.
     public func markSelfWrite() {
         let current = NSPasteboard.general.changeCount
         ignoredChangeCount = current

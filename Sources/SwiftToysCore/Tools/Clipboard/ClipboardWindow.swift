@@ -8,9 +8,9 @@ private enum ClipboardTab {
 
 /// Pure positioning logic for the Clipboard panel (Spotlight-centered default + persisted dragged origin).
 public enum ClipboardWindowLayout {
-    private static let originXKey = "PowerToys.ClipboardWindow.savedOriginX"
-    private static let originYKey = "PowerToys.ClipboardWindow.savedOriginY"
-    private static let hasSavedKey = "PowerToys.ClipboardWindow.hasSavedPosition"
+    private static let originXKey = "SwiftToys.ClipboardWindow.savedOriginX"
+    private static let originYKey = "SwiftToys.ClipboardWindow.savedOriginY"
+    private static let hasSavedKey = "SwiftToys.ClipboardWindow.hasSavedPosition"
 
     /// Default Spotlight-like placement: horizontally centered on the active screen,
     /// with the visible search bar sitting ~18% down from the top of the visible frame.

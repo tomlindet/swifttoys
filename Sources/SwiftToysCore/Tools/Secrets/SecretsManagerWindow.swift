@@ -77,7 +77,7 @@ public final class SecretsManagerWindow: NSWindow, NSTableViewDataSource, NSTabl
     private let removeButton = NSButton()
 
     private let editorContainer = NSView()
-    private let emptyEditorLabel = NSTextField(labelWithString: "Select a password or click + to add one")
+    private let emptyEditorLabel = NSTextField(labelWithString: "Select a password or click Add Password")
     private let nameField = NSTextField()
     private let shortcutButton = NSButton()
     private let shortcutHintLabel = NSTextField(labelWithString: "Click and press F11, F12, or any modifier shortcut")
@@ -117,7 +117,7 @@ public final class SecretsManagerWindow: NSWindow, NSTableViewDataSource, NSTabl
             defer: false
         )
 
-        self.title = "PowerToys — Password Helpers"
+        self.title = "SwiftToys — Password Helpers"
         self.isReleasedWhenClosed = false
         self.delegate = self
 

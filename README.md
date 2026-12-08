@@ -1,10 +1,11 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# PowerToys (macOS)
+# SwiftToys
 
-A lightweight, native macOS 27 (Apple Silicon) menu-bar suite of focused power-user utilities — built in pure Swift / AppKit with Liquid Glass (`NSGlassEffectView`), zero bloat, and great defaults.
+A lightweight, native macOS 27 (Apple Silicon) menu-bar suite of focused power-user utilities — inspired by Windows PowerToys, built in pure Swift / AppKit with Liquid Glass (`NSGlassEffectView`), zero bloat, and great defaults.
 
-> Independent macOS project inspired by Microsoft PowerToys; not affiliated with Microsoft.
+> [!NOTE]
+> This is a personal project built with LLM-assisted development and shared as-is. No promises or guarantees are made regarding bug fixes, support, issues, or pull requests — feel free to fork and adapt it to your needs.
 
 ## Included Tools
 
@@ -44,12 +45,12 @@ Instant frozen-screen pipette with sRGB color-managed accuracy on Display P3 scr
 - **Click** (or `Enter`/`Space`) locks the color into a compact, adaptive Liquid Glass card
 - **`⌘C`** (or `Enter`) copies **HEX** and closes; click any row (HEX / RGB / HSL) to copy that format; press **`P`** to re-pick; **`Esc`** or Desktop swipe closes
 
-### 4. Password Helpers (`F11`, `F12`, customizable)
+### 4. Password Helpers (customizable shortcuts)
 Touch ID–gated encrypted password snippets with zero plaintext in `config.json`:
-- **AES-256-GCM encrypted vault** at `~/.config/powertoys/secrets.vault` (`0600`) with a single 256-bit master key stored in your **macOS Login Keychain**
+- **AES-256-GCM encrypted vault** at `~/.config/swifttoys/secrets.vault` (`0600`) with a single 256-bit master key stored in your **macOS Login Keychain**
 - **Touch ID gate** with a configurable **30-second grace window** (automatically cleared on screen lock/sleep) and macOS password fallback
 - **Concealed paste + clipboard auto-restore** (`currentHostOnly` blocks Universal Clipboard sync, privacy markers keep Clipboard History clean, restores previous clipboard ~350 ms later); optional **Direct Keystrokes** mode per password
-- **Password Helpers…** menu bar window lets you name passwords, record shortcuts, set/update masked secrets, and delete entries
+- **Password Helpers…** menu bar window lets you add entries, record shortcuts (e.g. `F11`, `F12`, or modifier combos), set/update masked secrets, and delete entries — starts empty by default so no keys are grabbed until you configure one
 
 ### 5. Window Snap (`⌥⌘←`, `⌥⌘→`, `⌥⌘↑`, `⌥⌘F`, `⌃⌥⌘←/→`)
 Lightweight Accessibility-based window snapping across single and multi-monitor setups:
@@ -77,7 +78,7 @@ Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion
    ```bash
    ./scripts/setup-cert.sh
    ```
-2. **Build, sign, install to `/Applications/PowerToys.app`, and launch**:
+2. **Build, sign, install to `/Applications/SwiftToys.app`, and launch**:
    ```bash
    ./scripts/build-and-install.sh --launch
    ```
@@ -87,12 +88,16 @@ Prevent display/system sleep directly from the menu bar via IOKit `IOPMAssertion
 
 ## Configuration
 
-Auto-generated at `~/.config/powertoys/config.json` (open via **Open Config…** in the menu bar):
+Auto-generated at `~/.config/swifttoys/config.json` (open via **Open Config…** in the menu bar, apply changes via **Reload Config**).
+
+Every global shortcut is customizable in JSON — set `"shortcut": null` on any tool (or `"enabled": false` under `"windowManager"`) to disable its global hotkey while keeping it accessible from the menu bar.
 
 ```json
 {
   "awake" : {
-    "defaultDurationMinutes" : 60
+    "defaultDurationMinutes" : 60,
+    "keepDisplayAwake" : true,
+    "shortcut" : null
   },
   "clipboard" : {
     "ignoreConcealed" : true,
@@ -140,6 +145,11 @@ Auto-generated at `~/.config/powertoys/config.json` (open via **Open Config…**
     },
     "strokeWidth" : 3
   },
+  "secrets" : {
+    "allowPasswordFallback" : true,
+    "entries" : [],
+    "touchIdGraceSeconds" : 30
+  },
   "textExtractor" : {
     "dimOpacity" : 0.35,
     "fastMode" : false,
@@ -154,6 +164,74 @@ Auto-generated at `~/.config/powertoys/config.json` (open via **Open Config…**
         "option"
       ]
     }
+  },
+  "windowManager" : {
+    "bindings" : [
+      {
+        "action" : "leftHalf",
+        "shortcut" : {
+          "key" : "left",
+          "modifiers" : [
+            "option",
+            "command"
+          ]
+        }
+      },
+      {
+        "action" : "rightHalf",
+        "shortcut" : {
+          "key" : "right",
+          "modifiers" : [
+            "option",
+            "command"
+          ]
+        }
+      },
+      {
+        "action" : "maximize",
+        "shortcut" : {
+          "key" : "up",
+          "modifiers" : [
+            "option",
+            "command"
+          ]
+        }
+      },
+      {
+        "action" : "maximize",
+        "shortcut" : {
+          "key" : "f",
+          "modifiers" : [
+            "option",
+            "command"
+          ]
+        }
+      },
+      {
+        "action" : "nextDisplay",
+        "shortcut" : {
+          "key" : "right",
+          "modifiers" : [
+            "control",
+            "option",
+            "command"
+          ]
+        }
+      },
+      {
+        "action" : "previousDisplay",
+        "shortcut" : {
+          "key" : "left",
+          "modifiers" : [
+            "control",
+            "option",
+            "command"
+          ]
+        }
+      }
+    ],
+    "cycleFractions" : true,
+    "enabled" : true
   }
 }
 ```

@@ -369,7 +369,7 @@ public final class WindowManagerTool {
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Accessibility Permission for Window Snapping"
-        alert.informativeText = "PowerToys needs Accessibility permission to move and resize windows. Enable PowerToys in System Settings → Privacy & Security → Accessibility."
+        alert.informativeText = "SwiftToys needs Accessibility permission to move and resize windows. Enable SwiftToys in System Settings → Privacy & Security → Accessibility."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Not Now")
 

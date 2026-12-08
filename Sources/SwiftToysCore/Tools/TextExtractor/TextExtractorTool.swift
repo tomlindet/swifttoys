@@ -99,8 +99,8 @@ public final class TextExtractorTool {
     private var previousApp: NSRunningApplication?
     private var isCapturing = false
 
-    public var shortcutDisplayString: String {
-        config.shortcut.displayString
+    public var shortcutDisplayString: String? {
+        config.shortcut?.validDisplayString
     }
 
     public var activeExtractionCount: Int {
@@ -180,8 +180,11 @@ public final class TextExtractorTool {
 
     private func registerHotKey() {
         hotKey = nil
-        guard let key = ShortcutConfig.parseKey(config.shortcut.key) else { return }
-        let hk = HotKey(key: key, modifiers: config.shortcut.modifierFlags)
+        guard let shortcut = config.shortcut,
+              let key = shortcut.hotKey else {
+            return
+        }
+        let hk = HotKey(key: key, modifiers: shortcut.modifierFlags)
         hk.keyDownHandler = { [weak self] in
             Task { @MainActor in
                 self?.triggerExtraction()
@@ -283,7 +286,7 @@ public final class TextExtractorTool {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Screen Recording Permission Required"
-        alert.informativeText = "Enable PowerToys in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen PowerToys."
+        alert.informativeText = "Enable SwiftToys in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen SwiftToys."
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Cancel")
 

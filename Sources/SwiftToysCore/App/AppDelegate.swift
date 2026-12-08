@@ -12,13 +12,18 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private var clipboardMenuItem: NSMenuItem?
     private var colorPickerMenuItem: NSMenuItem?
     private var secretsMenuItem: NSMenuItem?
+    private var windowSnapLeftMenuItem: NSMenuItem?
+    private var windowSnapRightMenuItem: NSMenuItem?
+    private var windowSnapMaximizeMenuItem: NSMenuItem?
+    private var windowSnapNextDisplayMenuItem: NSMenuItem?
+    private var windowSnapPrevDisplayMenuItem: NSMenuItem?
     private var awakeMenuItem: NSMenuItem?
     private var awakeOffMenuItem: NSMenuItem?
     private var awakeIndefiniteMenuItem: NSMenuItem?
     private var closePinnedMenuItem: NSMenuItem?
     private var launchAtLoginMenuItem: NSMenuItem?
 
-    private var config: PowerToysConfig = .default
+    private var config: SwiftToysConfig = .default
     private var screenshotTool: ScreenshotTool?
     private var textExtractorTool: TextExtractorTool?
     private var clipboardTool: ClipboardTool?
@@ -29,12 +34,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
     public func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
-        config = PowerToysConfig.loadOrCreate()
+        config = SwiftToysConfig.loadOrCreate()
 
         let screenshot = ScreenshotTool(config: config.screenshot)
         screenshot.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.screenshot
         }
         screenshot.start()
@@ -43,7 +48,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let clipboard = ClipboardTool(config: config.clipboard)
         clipboard.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.clipboard
         }
         clipboard.start()
@@ -56,7 +61,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let colorPicker = ColorPickerTool(config: config.colorPicker)
         colorPicker.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.colorPicker
         }
         colorPicker.start()
@@ -65,13 +70,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let secrets = SecretsTool(config: config.secrets)
         secrets.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.secrets
         }
         secrets.onPersistConfig = { [weak self] updatedSecrets in
             guard let self else { return }
             self.config.secrets = updatedSecrets
-            try? PowerToysConfig.save(self.config)
+            try? SwiftToysConfig.save(self.config)
         }
         secrets.onDidWritePasteboard = { [weak clipboard] in
             clipboard?.markExternalSelfWrite()
@@ -82,7 +87,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let windowManager = WindowManagerTool(config: config.windowManager)
         windowManager.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.windowManager
         }
         windowManager.start()
@@ -91,7 +96,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let textExtractor = TextExtractorTool(config: config.textExtractor)
         textExtractor.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.textExtractor
         }
         textExtractor.onActivityChanged = { [weak self, weak clipboard] count in
@@ -107,7 +112,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let awake = AwakeTool(config: config.awake)
         awake.onRequestReloadConfig = { [weak self] in
             guard let self else { return .default }
-            self.config = PowerToysConfig.loadOrCreate()
+            self.config = SwiftToysConfig.loadOrCreate()
             return self.config.awake
         }
         awake.onStateChanged = { [weak self] _ in
@@ -143,9 +148,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     private func setupStatusBar() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "PowerToys")
+            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "SwiftToys")
             button.imagePosition = .imageLeading
-            button.toolTip = "PowerToys"
+            button.toolTip = "SwiftToys"
         }
 
         let menu = NSMenu()
@@ -163,7 +168,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         self.runningProcessSeparator = runningSep
 
         let captureItem = NSMenuItem(
-            title: "Screenshot (\(config.screenshot.shortcut.displayString))",
+            title: menuTitle("Screenshot", shortcut: config.screenshot.shortcut?.validDisplayString),
             action: #selector(captureFromMenu),
             keyEquivalent: ""
         )
@@ -172,7 +177,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         self.screenshotMenuItem = captureItem
 
         let textExtractorItem = NSMenuItem(
-            title: "Text Extractor (\(config.textExtractor.shortcut.displayString))",
+            title: menuTitle("Text Extractor", shortcut: config.textExtractor.shortcut?.validDisplayString),
             action: #selector(extractTextFromMenu),
             keyEquivalent: ""
         )
@@ -181,7 +186,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         self.textExtractorMenuItem = textExtractorItem
 
         let clipboardItem = NSMenuItem(
-            title: "Clipboard History (\(config.clipboard.shortcut.displayString))",
+            title: menuTitle("Clipboard History", shortcut: config.clipboard.shortcut?.validDisplayString),
             action: #selector(openClipboardFromMenu),
             keyEquivalent: ""
         )
@@ -190,7 +195,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         self.clipboardMenuItem = clipboardItem
 
         let pickerItem = NSMenuItem(
-            title: "Color Picker (\(config.colorPicker.shortcut.displayString))",
+            title: menuTitle("Color Picker", shortcut: config.colorPicker.shortcut?.validDisplayString),
             action: #selector(openColorPickerFromMenu),
             keyEquivalent: ""
         )
@@ -209,22 +214,53 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
 
         let windowMenuItem = NSMenuItem(title: "Window Snap", action: nil, keyEquivalent: "")
         let windowSubmenu = NSMenu()
-        let leftHalfItem = NSMenuItem(title: "Left Half / Cycle (⌥⌘←)", action: #selector(snapLeftHalfFromMenu), keyEquivalent: "")
+        let leftHalfItem = NSMenuItem(
+            title: config.windowManager.menuTitle(base: "Left Half / Cycle", for: [.leftHalf]),
+            action: #selector(snapLeftHalfFromMenu),
+            keyEquivalent: ""
+        )
         leftHalfItem.target = self
         windowSubmenu.addItem(leftHalfItem)
-        let rightHalfItem = NSMenuItem(title: "Right Half / Cycle (⌥⌘→)", action: #selector(snapRightHalfFromMenu), keyEquivalent: "")
+        self.windowSnapLeftMenuItem = leftHalfItem
+
+        let rightHalfItem = NSMenuItem(
+            title: config.windowManager.menuTitle(base: "Right Half / Cycle", for: [.rightHalf]),
+            action: #selector(snapRightHalfFromMenu),
+            keyEquivalent: ""
+        )
         rightHalfItem.target = self
         windowSubmenu.addItem(rightHalfItem)
-        let maxItem = NSMenuItem(title: "Maximize (⌥⌘↑ / ⌥⌘F)", action: #selector(snapMaximizeFromMenu), keyEquivalent: "")
+        self.windowSnapRightMenuItem = rightHalfItem
+
+        let maxItem = NSMenuItem(
+            title: config.windowManager.menuTitle(base: "Maximize", for: [.maximize]),
+            action: #selector(snapMaximizeFromMenu),
+            keyEquivalent: ""
+        )
         maxItem.target = self
         windowSubmenu.addItem(maxItem)
+        self.windowSnapMaximizeMenuItem = maxItem
+
         windowSubmenu.addItem(.separator())
-        let nextDisplayItem = NSMenuItem(title: "Next Display / Desktop (⌃⌥⌘→)", action: #selector(snapNextDisplayFromMenu), keyEquivalent: "")
+
+        let nextDisplayItem = NSMenuItem(
+            title: config.windowManager.menuTitle(base: "Next Display / Desktop", for: [.nextDisplay, .nextDesktop]),
+            action: #selector(snapNextDisplayFromMenu),
+            keyEquivalent: ""
+        )
         nextDisplayItem.target = self
         windowSubmenu.addItem(nextDisplayItem)
-        let prevDisplayItem = NSMenuItem(title: "Previous Display / Desktop (⌃⌥⌘←)", action: #selector(snapPrevDisplayFromMenu), keyEquivalent: "")
+        self.windowSnapNextDisplayMenuItem = nextDisplayItem
+
+        let prevDisplayItem = NSMenuItem(
+            title: config.windowManager.menuTitle(base: "Previous Display / Desktop", for: [.previousDisplay, .previousDesktop]),
+            action: #selector(snapPrevDisplayFromMenu),
+            keyEquivalent: ""
+        )
         prevDisplayItem.target = self
         windowSubmenu.addItem(prevDisplayItem)
+        self.windowSnapPrevDisplayMenuItem = prevDisplayItem
+
         windowMenuItem.submenu = windowSubmenu
         menu.addItem(windowMenuItem)
 
@@ -291,7 +327,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         menu.addItem(.separator())
 
         let quitItem = NSMenuItem(
-            title: "Quit PowerToys",
+            title: "Quit SwiftToys",
             action: #selector(quitApp),
             keyEquivalent: "q"
         )
@@ -306,24 +342,42 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         let enabled = SMAppService.mainApp.status == .enabled
         launchAtLoginMenuItem?.state = enabled ? .on : .off
 
-        let screenshotShortcut = screenshotTool?.shortcutDisplayString ?? config.screenshot.shortcut.displayString
-        screenshotMenuItem?.title = "Screenshot (\(screenshotShortcut))"
+        let screenshotShortcut = screenshotTool != nil
+            ? screenshotTool?.shortcutDisplayString
+            : config.screenshot.shortcut?.validDisplayString
+        screenshotMenuItem?.title = menuTitle("Screenshot", shortcut: screenshotShortcut)
 
-        let textExtractorShortcut = textExtractorTool?.shortcutDisplayString ?? config.textExtractor.shortcut.displayString
-        textExtractorMenuItem?.title = "Text Extractor (\(textExtractorShortcut))"
+        let textExtractorShortcut = textExtractorTool != nil
+            ? textExtractorTool?.shortcutDisplayString
+            : config.textExtractor.shortcut?.validDisplayString
+        textExtractorMenuItem?.title = menuTitle("Text Extractor", shortcut: textExtractorShortcut)
 
-        let clipboardShortcut = clipboardTool?.shortcutDisplayString ?? config.clipboard.shortcut.displayString
-        clipboardMenuItem?.title = "Clipboard History (\(clipboardShortcut))"
+        let clipboardShortcut = clipboardTool != nil
+            ? clipboardTool?.shortcutDisplayString
+            : config.clipboard.shortcut?.validDisplayString
+        clipboardMenuItem?.title = menuTitle("Clipboard History", shortcut: clipboardShortcut)
 
-        let pickerShortcut = colorPickerTool?.shortcutDisplayString ?? config.colorPicker.shortcut.displayString
-        colorPickerMenuItem?.title = "Color Picker (\(pickerShortcut))"
+        let pickerShortcut = colorPickerTool != nil
+            ? colorPickerTool?.shortcutDisplayString
+            : config.colorPicker.shortcut?.validDisplayString
+        colorPickerMenuItem?.title = menuTitle("Color Picker", shortcut: pickerShortcut)
+
+        let wmConfig = windowManagerTool?.currentConfig ?? config.windowManager
+        windowSnapLeftMenuItem?.title = wmConfig.menuTitle(base: "Left Half / Cycle", for: [.leftHalf])
+        windowSnapRightMenuItem?.title = wmConfig.menuTitle(base: "Right Half / Cycle", for: [.rightHalf])
+        windowSnapMaximizeMenuItem?.title = wmConfig.menuTitle(base: "Maximize", for: [.maximize])
+        windowSnapNextDisplayMenuItem?.title = wmConfig.menuTitle(base: "Next Display / Desktop", for: [.nextDisplay, .nextDesktop])
+        windowSnapPrevDisplayMenuItem?.title = wmConfig.menuTitle(base: "Previous Display / Desktop", for: [.previousDisplay, .previousDesktop])
 
         awakeTool?.checkExpiration()
         let awakeMode = awakeTool?.mode ?? .off
         if awakeMode.isActive {
             awakeMenuItem?.title = "Awake (\(awakeMode.statusSummary()))"
         } else {
-            awakeMenuItem?.title = "Awake"
+            let awakeShortcut = awakeTool != nil
+                ? awakeTool?.shortcutDisplayString
+                : config.awake.shortcut?.validDisplayString
+            awakeMenuItem?.title = menuTitle("Awake", shortcut: awakeShortcut)
         }
         awakeOffMenuItem?.state = (awakeMode == .off) ? .on : .off
         awakeIndefiniteMenuItem?.state = (awakeMode == .indefinite) ? .on : .off
@@ -350,6 +404,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
         }
     }
 
+    private func menuTitle(_ base: String, shortcut: String?) -> String {
+        guard let shortcut, !shortcut.isEmpty else { return base }
+        return "\(base) (\(shortcut))"
+    }
+
     private func statusBarSymbol(_ name: String, accessibilityDescription: String) -> NSImage? {
         let config = NSImage.SymbolConfiguration(pointSize: 15.5, weight: .medium)
         let image = NSImage(systemSymbolName: name, accessibilityDescription: accessibilityDescription)?
@@ -367,16 +426,16 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             button.image = statusBarSymbol("text.viewfinder", accessibilityDescription: "Extracting Text")
             button.title = " \(activeOCR)"
             button.toolTip = activeOCR == 1
-                ? "PowerToys — Extracting text…"
-                : "PowerToys — Extracting text (\(activeOCR) queued)"
+                ? "SwiftToys — Extracting text…"
+                : "SwiftToys — Extracting text (\(activeOCR) queued)"
         } else if mode.isActive {
-            button.image = statusBarSymbol("cup.and.saucer.fill", accessibilityDescription: "PowerToys Awake")
+            button.image = statusBarSymbol("cup.and.saucer.fill", accessibilityDescription: "SwiftToys Awake")
             button.title = ""
-            button.toolTip = "PowerToys — Awake (\(mode.statusSummary()))"
+            button.toolTip = "SwiftToys — Awake (\(mode.statusSummary()))"
         } else {
-            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "PowerToys")
+            button.image = statusBarSymbol("square.grid.2x2", accessibilityDescription: "SwiftToys")
             button.title = ""
-            button.toolTip = "PowerToys"
+            button.toolTip = "SwiftToys"
         }
     }
 
@@ -457,7 +516,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     @objc private func reloadConfig() {
-        config = PowerToysConfig.loadOrCreate()
+        config = SwiftToysConfig.loadOrCreate()
         screenshotTool?.updateConfig(config.screenshot)
         textExtractorTool?.updateConfig(config.textExtractor)
         clipboardTool?.updateConfig(config.clipboard)
@@ -468,9 +527,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 
     @objc private func openConfigFile() {
-        let url = PowerToysConfig.defaultConfigURL
+        let url = SwiftToysConfig.defaultConfigURL
         if !FileManager.default.fileExists(atPath: url.path) {
-            try? PowerToysConfig.save(config, to: url)
+            try? SwiftToysConfig.save(config, to: url)
         }
         NSWorkspace.shared.open(url)
     }
@@ -487,7 +546,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
             let alert = NSAlert()
             alert.alertStyle = .warning
             alert.messageText = "Launch at Login"
-            alert.informativeText = "Could not update Launch at Login setting: \(error.localizedDescription)\nMake sure PowerToys.app is installed in /Applications."
+            alert.informativeText = "Could not update Launch at Login setting: \(error.localizedDescription)\nMake sure SwiftToys.app is installed in /Applications."
             alert.addButton(withTitle: "OK")
             alert.runModal()
         }
@@ -498,7 +557,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate 
     }
 }
 
-public enum PowerToysApp {
+public enum SwiftToysApp {
     @MainActor
     public static func run() {
         let app = NSApplication.shared

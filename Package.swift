@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "PowerToys",
+    name: "SwiftToys",
     platforms: [
         .macOS("27.0")
     ],
     products: [
-        .executable(name: "PowerToys", targets: ["PowerToys"]),
-        .library(name: "PowerToysCore", targets: ["PowerToysCore"])
+        .executable(name: "SwiftToys", targets: ["SwiftToys"]),
+        .library(name: "SwiftToysCore", targets: ["SwiftToysCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/soffes/HotKey.git", from: "0.2.1")
     ],
     targets: [
         .target(
-            name: "PowerToysCore",
+            name: "SwiftToysCore",
             dependencies: [
                 .product(name: "HotKey", package: "HotKey")
             ],
@@ -24,15 +24,15 @@ let package = Package(
             ]
         ),
         .executableTarget(
-            name: "PowerToys",
-            dependencies: ["PowerToysCore"],
+            name: "SwiftToys",
+            dependencies: ["SwiftToysCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ]
         ),
         .testTarget(
-            name: "PowerToysTests",
-            dependencies: ["PowerToysCore"],
+            name: "SwiftToysTests",
+            dependencies: ["SwiftToysCore"],
             swiftSettings: [
                 .swiftLanguageMode(.v5)
             ]

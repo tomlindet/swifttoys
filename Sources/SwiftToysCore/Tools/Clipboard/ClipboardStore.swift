@@ -15,7 +15,7 @@ public final class ClipboardStore {
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
         return appSupport
-            .appendingPathComponent("PowerToys", isDirectory: true)
+            .appendingPathComponent("SwiftToys", isDirectory: true)
             .appendingPathComponent("clipboard", isDirectory: true)
     }
 
